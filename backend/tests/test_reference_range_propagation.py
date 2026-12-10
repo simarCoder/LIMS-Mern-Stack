@@ -1,11 +1,23 @@
+import os
 import sys
+import tempfile
 from pathlib import Path
+
+_TMP_DIR = tempfile.TemporaryDirectory()
+_TMP_DB = str(Path(_TMP_DIR.name) / "test_ref_range.db")
+os.environ["DATABASE_URL"] = "sqlite"
+os.environ["LIMS_DB_PATH"] = _TMP_DB
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND_DIR))
 
-from app import create_app
-from database import get_db
+import database as lims_db  # noqa: E402
+lims_db.DATABASE_URL = ""
+lims_db.SQLITE_PATH = Path(_TMP_DB)
+lims_db.DATABASE_PATH = Path(_TMP_DB)
+
+from app import create_app  # noqa: E402
+from database import get_db  # noqa: E402
 
 app = create_app()
 client = app.test_client()
