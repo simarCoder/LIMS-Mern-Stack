@@ -11,56 +11,80 @@ import { useState, useEffect, useCallback } from "react";
  *   /tests                -> { page: "Tests", sub: null, id: null, path: "/tests" }
  *   /diagnosis            -> { page: "Diagnosis", sub: null, id: null, path: "/diagnosis" }
  */
-export function parseRoute(pathname = window.location.pathname) {
+export function parseRoute(rawUrl = (typeof window !== "undefined" ? window.location.pathname + window.location.search : "/")) {
+  const [pathname = "/", searchStr = ""] = (rawUrl || "/").split("?");
   const clean = pathname.replace(/\/+$/, "") || "/";
   const segments = clean.split("/").filter(Boolean);
+  const searchParams = new URLSearchParams(
+    searchStr || (typeof window !== "undefined" ? window.location.search : "")
+  );
+  const query = Object.fromEntries(searchParams.entries());
+  const baseRoute = {
+    search: searchStr ? `?${searchStr}` : "",
+    query,
+  };
 
   if (segments.length === 0) {
-    return { page: "Dashboard", sub: null, id: null, path: "/" };
+    return { ...baseRoute, page: "Dashboard", sub: null, id: null, patientId: null, path: "/" };
   }
 
   const first = segments[0].toLowerCase();
 
   if (first === "patients") {
     if (segments.length === 1) {
-      return { page: "Patients", sub: "list", id: null, path: "/patients" };
+      return { ...baseRoute, page: "Patients", sub: "list", id: null, patientId: null, path: "/patients" };
     }
     if (segments[1] === "new") {
-      return { page: "Patients", sub: "new", id: null, path: "/patients/new" };
+      return { ...baseRoute, page: "Patients", sub: "new", id: null, patientId: null, path: "/patients/new" };
     }
     const id = parseInt(segments[1], 10);
     const action = segments[2] ? segments[2].toLowerCase() : null;
     if (!Number.isNaN(id)) {
       if (action === "edit") {
-        return { page: "Patients", sub: "edit", id, path: `/patients/${id}/edit` };
+        return { ...baseRoute, page: "Patients", sub: "edit", id, patientId: null, path: `/patients/${id}/edit` };
       }
       if (action === "receipt") {
-        return { page: "Patients", sub: "receipt", id, path: `/patients/${id}/receipt` };
+        return { ...baseRoute, page: "Patients", sub: "receipt", id, patientId: null, path: `/patients/${id}/receipt` };
       }
     }
-    return { page: "Patients", sub: "list", id: null, path: "/patients" };
+    return { ...baseRoute, page: "Patients", sub: "list", id: null, patientId: null, path: "/patients" };
   }
 
   if (first === "diagnosis") {
     if (segments.length === 1) {
-      return { page: "Diagnosis", sub: "list", id: null, path: "/diagnosis" };
+      return { ...baseRoute, page: "Diagnosis", sub: "list", id: null, patientId: null, path: "/diagnosis" };
+    }
+    if (segments[1] === "patient") {
+      const patientId = parseInt(segments[2], 10);
+      if (!Number.isNaN(patientId)) {
+        return {
+          ...baseRoute,
+          page: "Diagnosis",
+          sub: "patient",
+          patientId,
+          id: null,
+          path: `/diagnosis/patient/${patientId}`,
+        };
+      }
     }
     const id = parseInt(segments[1], 10);
     const action = segments[2] ? segments[2].toLowerCase() : "entry";
     if (!Number.isNaN(id)) {
       if (action === "report") {
-        return { page: "Diagnosis", sub: "report", id, path: `/diagnosis/${id}/report` };
+        return { ...baseRoute, page: "Diagnosis", sub: "report", id, patientId: null, path: `/diagnosis/${id}/report` };
       }
-      return { page: "Diagnosis", sub: "entry", id, path: `/diagnosis/${id}` };
+      return { ...baseRoute, page: "Diagnosis", sub: "entry", id, patientId: null, path: `/diagnosis/${id}` };
     }
-    return { page: "Diagnosis", sub: "list", id: null, path: "/diagnosis" };
+    return { ...baseRoute, page: "Diagnosis", sub: "list", id: null, patientId: null, path: "/diagnosis" };
   }
 
   if (first === "settings") {
     return {
+      ...baseRoute,
       page: "Settings",
       sub: segments[1] || "report",
       id: null,
+      patientId: null,
       path: clean,
     };
   }
@@ -70,20 +94,23 @@ export function parseRoute(pathname = window.location.pathname) {
     diagnosis: "Diagnosis",
     samples: "Samples",
     collection: "Collection",
+    doctors: "Doctors",
     settings: "Settings",
     login: "Login",
   };
 
   if (moduleMap[first]) {
     return {
+      ...baseRoute,
       page: moduleMap[first],
       sub: null,
       id: null,
+      patientId: null,
       path: `/${first}`,
     };
   }
 
-  return { page: "Dashboard", sub: null, id: null, path: "/" };
+  return { ...baseRoute, page: "Dashboard", sub: null, id: null, patientId: null, path: "/" };
 }
 
 /**
@@ -91,11 +118,13 @@ export function parseRoute(pathname = window.location.pathname) {
  * Provides synchronized browser Back & Forward button navigation.
  */
 export function useRouting() {
-  const [route, setRoute] = useState(() => parseRoute(window.location.pathname));
+  const [route, setRoute] = useState(() =>
+    parseRoute(window.location.pathname + window.location.search)
+  );
 
   useEffect(() => {
     function handlePopState() {
-      setRoute(parseRoute(window.location.pathname));
+      setRoute(parseRoute(window.location.pathname + window.location.search));
     }
 
     window.addEventListener("popstate", handlePopState);
@@ -104,7 +133,8 @@ export function useRouting() {
 
   const navigateTo = useCallback((targetPath, replace = false) => {
     const target = targetPath.startsWith("/") ? targetPath : `/${targetPath}`;
-    if (window.location.pathname !== target) {
+    const currentFull = window.location.pathname + window.location.search;
+    if (currentFull !== target) {
       if (replace) {
         window.history.replaceState({}, "", target);
       } else {
@@ -120,5 +150,6 @@ export function useRouting() {
     page: route.page,
     sub: route.sub,
     id: route.id,
+    patientId: route.patientId,
   };
 }

@@ -10,7 +10,6 @@ import {
   CheckCircle2,
   Activity,
   RotateCw,
-  Server,
 } from "lucide-react";
 import { fetchLabByCode, checkServerHealth } from "../services/api";
 
@@ -149,6 +148,7 @@ export default function LoginPage({ onLoginSuccess, authError: initialError = ""
     setIsSubmitting(true);
     try {
       await onLoginSuccess(code, uname, password);
+      setPassword("");
     } catch (err) {
       setErrorMessage(err.message || "Invalid credentials. Please check your details.");
     } finally {
@@ -349,36 +349,38 @@ export default function LoginPage({ onLoginSuccess, authError: initialError = ""
             </button>
           </form>
 
-          {/* Quick Demo Credentials */}
-          <div className="mt-5 border-t border-zinc-800/80 pt-3.5">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 mb-2 flex items-center gap-1.5">
-              <ShieldCheck size={12} className="text-teal-400" />
-              <span>Quick Test Accounts (Click to Fill):</span>
-            </p>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => handleQuickFill("developer")}
-                className="rounded-lg border border-purple-500/30 bg-purple-500/10 px-2 py-1.5 text-xs font-bold text-purple-300 transition hover:bg-purple-500/20 cursor-pointer"
-              >
-                Developer
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickFill("admin")}
-                className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-xs font-bold text-amber-300 transition hover:bg-amber-500/20 cursor-pointer"
-              >
-                Admin
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickFill("user")}
-                className="rounded-lg border border-teal-500/30 bg-teal-500/10 px-2 py-1.5 text-xs font-bold text-teal-300 transition hover:bg-teal-500/20 cursor-pointer"
-              >
-                Staff (User)
-              </button>
+          {/* Quick Demo Credentials (Local Development Only — Excluded in Production Builds) */}
+          {import.meta.env.DEV && (
+            <div className="mt-5 border-t border-zinc-800/80 pt-3.5">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 mb-2 flex items-center gap-1.5">
+                <ShieldCheck size={12} className="text-teal-400" />
+                <span>Quick Test Accounts (Dev Only):</span>
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleQuickFill("developer")}
+                  className="rounded-lg border border-purple-500/30 bg-purple-500/10 px-2 py-1.5 text-xs font-bold text-purple-300 transition hover:bg-purple-500/20 cursor-pointer"
+                >
+                  Developer
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleQuickFill("admin")}
+                  className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-xs font-bold text-amber-300 transition hover:bg-amber-500/20 cursor-pointer"
+                >
+                  Admin
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleQuickFill("user")}
+                  className="rounded-lg border border-teal-500/30 bg-teal-500/10 px-2 py-1.5 text-xs font-bold text-teal-300 transition hover:bg-teal-500/20 cursor-pointer"
+                >
+                  Staff (User)
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
     </div>

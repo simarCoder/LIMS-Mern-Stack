@@ -2,6 +2,8 @@
  * Centralized HTTP API Client for Labora+ LIMS
  * Handles requests, response parsing, session credentials, and error handling.
  */
+import { touchLimsActivity } from "../utils/limsCache";
+
 const API_URL = import.meta.env.VITE_API_URL || "";
 
 async function request(endpoint, options = {}) {
@@ -19,6 +21,11 @@ async function request(endpoint, options = {}) {
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
+      if (response.status === 401 && !endpoint.startsWith("/api/auth/")) {
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("lims:unauthorized"));
+        }
+      }
       let defaultMsg = `Request failed (HTTP ${response.status})`;
       if (response.status === 404) {
         defaultMsg = "Backend server not connected or endpoint not found (HTTP 404). Please check backend connection.";
@@ -28,6 +35,9 @@ async function request(endpoint, options = {}) {
       const err = new Error(data.error || defaultMsg);
       err.status = response.status;
       throw err;
+    }
+    if (!endpoint.startsWith("/api/auth/lab/")) {
+      touchLimsActivity();
     }
     return data;
   } catch (err) {
@@ -47,9 +57,10 @@ async function request(endpoint, options = {}) {
 
 export const checkServerHealth = async () => {
   try {
-    const response = await fetch(`${API_URL}/api/health`, {
+    const response = await fetch(`${API_URL}/api/health?ping=1`, {
       method: "GET",
       cache: "no-store",
+      credentials: "omit", // Never carry or refresh auth session cookie on keep-alive pings
     });
     if (response.ok) {
       const data = await response.json().catch(() => ({}));
@@ -85,7 +96,36 @@ export const fetchLabByCode = (lab_code) =>
 // Patients API
 // ==========================================
 
-export const fetchPatients = () => request("/api/patients");
+export const fetchPatients = (q = "") =>
+  request(`/api/patients${q ? `?q=${encodeURIComponent(q)}` : ""}`);
+
+export const fetchPatientsPaginated = ({
+  q = "",
+  dateRange = null,
+  page = 1,
+  limit = 100,
+} = {}) => {
+  const params = new URLSearchParams();
+  params.set("paginated", "1");
+  params.set("page", String(page));
+  params.set("limit", String(limit));
+  params.set("tz_offset", String(-new Date().getTimezoneOffset()));
+  if (q && q.trim()) params.set("q", q.trim());
+  if (dateRange && dateRange.type !== "all") {
+    if (dateRange.fromDate) params.set("date_from", dateRange.fromDate);
+    if (dateRange.toDate) params.set("date_to", dateRange.toDate);
+  }
+  return request(`/api/patients?${params.toString()}`);
+};
+
+export const fetchDashboardSummary = () => {
+  const tzOffset = -new Date().getTimezoneOffset();
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
+    now.getDate(),
+  ).padStart(2, "0")}`;
+  return request(`/api/dashboard/summary?tz_offset=${tzOffset}&today=${today}`);
+};
 
 export const fetchPatient = (id) => request(`/api/patients/${id}`);
 
@@ -129,11 +169,68 @@ export const fetchOrders = () => request("/api/orders");
 export const fetchPatientReceipt = (patientId) =>
   request(`/api/patients/${patientId}/receipt`);
 
-export const updateOrderSpecimens = (orderId, specimensData) =>
-  request(`/api/orders/${orderId}/specimens`, {
+export const updateOrderSpecimens = (orderId, specimensData, { lite = false } = {}) =>
+  request(`/api/orders/${orderId}/specimens${lite ? "?lite=1" : ""}`, {
     method: "PUT",
     body: JSON.stringify(specimensData),
   });
+
+export const fetchCollectionsPaginated = ({
+  q = "",
+  status = "all",
+  mode = "all",
+  cardScope = "period",
+  dateRange = null,
+  page = 1,
+  limit = 100,
+} = {}) => {
+  const params = new URLSearchParams();
+  params.set("page", String(page));
+  params.set("limit", String(limit));
+  params.set("status", status || "all");
+  params.set("mode", mode || "all");
+  params.set("card_scope", cardScope || "period");
+  params.set("tz_offset", String(-new Date().getTimezoneOffset()));
+  if (q && q.trim()) params.set("q", q.trim());
+  if (dateRange && dateRange.type !== "all") {
+    if (dateRange.fromDate) params.set("date_from", dateRange.fromDate);
+    if (dateRange.toDate) params.set("date_to", dateRange.toDate);
+  }
+  return request(`/api/collections?${params.toString()}`);
+};
+
+export const fetchCollectionPeriods = ({ q = "" } = {}) => {
+  const params = new URLSearchParams();
+  params.set("tz_offset", String(-new Date().getTimezoneOffset()));
+  if (q && q.trim()) params.set("q", q.trim());
+  return request(`/api/collections/periods?${params.toString()}`);
+};
+
+export const settleOrderPayment = (orderId, payload) =>
+  request(`/api/orders/${orderId}/settle-payment`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const fetchSamplesPaginated = ({
+  q = "",
+  status = "all",
+  dateRange = null,
+  page = 1,
+  limit = 100,
+} = {}) => {
+  const params = new URLSearchParams();
+  params.set("page", String(page));
+  params.set("limit", String(limit));
+  params.set("status", status || "all");
+  params.set("tz_offset", String(-new Date().getTimezoneOffset()));
+  if (q && q.trim()) params.set("q", q.trim());
+  if (dateRange && dateRange.type !== "all") {
+    if (dateRange.fromDate) params.set("date_from", dateRange.fromDate);
+    if (dateRange.toDate) params.set("date_to", dateRange.toDate);
+  }
+  return request(`/api/samples?${params.toString()}`);
+};
 
 // ==========================================
 // Catalog & Statuses API
@@ -158,6 +255,12 @@ export const updateTest = (testId, data) =>
     body: JSON.stringify(data),
   });
 
+export const updateTestSequence = (testId, sub_tests) =>
+  request(`/api/tests/${testId}/sequence`, {
+    method: "PUT",
+    body: JSON.stringify({ sub_tests }),
+  });
+
 export const deleteTest = (testId) =>
   request(`/api/tests/${testId}`, {
     method: "DELETE",
@@ -169,8 +272,32 @@ export const deleteTest = (testId) =>
 
 export const fetchDiagnosisOrders = () => request("/api/diagnosis/orders");
 
+export const fetchDiagnosisOrdersPaginated = ({
+  search = "",
+  status = "all",
+  dateRange = null,
+  page = 1,
+  limit = 100,
+} = {}) => {
+  const params = new URLSearchParams();
+  params.set("paginated", "1");
+  params.set("page", String(page));
+  params.set("limit", String(limit));
+  params.set("status", status || "all");
+  params.set("tz_offset", String(-new Date().getTimezoneOffset()));
+  if (search && search.trim()) params.set("search", search.trim());
+  if (dateRange && dateRange.type !== "all") {
+    if (dateRange.fromDate) params.set("date_from", dateRange.fromDate);
+    if (dateRange.toDate) params.set("date_to", dateRange.toDate);
+  }
+  return request(`/api/diagnosis/orders?${params.toString()}`);
+};
+
 export const fetchDiagnosisOrder = (orderId) =>
   request(`/api/diagnosis/orders/${orderId}`);
+
+export const fetchDiagnosisByPatient = (patientId) =>
+  request(`/api/diagnosis/patient/${patientId}`);
 
 export const updateDiagnosisOrderResults = (orderId, resultsData) =>
   request(`/api/diagnosis/orders/${orderId}/results`, {
@@ -192,4 +319,62 @@ export const saveSubtestResult = (subtestId, resultData) =>
   request(`/api/order-subtests/${subtestId}/result`, {
     method: "PUT",
     body: JSON.stringify(resultData),
+  });
+
+// ==========================================
+// Referring Doctors & Commission Ledger API
+// ==========================================
+
+export const fetchDoctors = (all = false) =>
+  request(`/api/doctors${all ? "?all=1" : ""}`);
+
+export const createDoctor = (payload) =>
+  request("/api/doctors", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+
+export const updateDoctor = (doctorId, payload) =>
+  request(`/api/doctors/${doctorId}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+
+export const deleteDoctor = (doctorId) =>
+  request(`/api/doctors/${doctorId}`, {
+    method: "DELETE",
+  });
+
+export const fetchDoctorCommissions = ({
+  q = "",
+  doctorId = "",
+  dateRange = null,
+} = {}) => {
+  const params = new URLSearchParams();
+  params.set("tz_offset", String(-new Date().getTimezoneOffset()));
+  if (q && q.trim()) params.set("q", q.trim());
+  if (doctorId) params.set("doctor_id", String(doctorId));
+  if (dateRange && dateRange.type !== "all") {
+    if (dateRange.fromDate) params.set("date_from", dateRange.fromDate);
+    if (dateRange.toDate) params.set("date_to", dateRange.toDate);
+  }
+  return request(`/api/doctors/commissions?${params.toString()}`);
+};
+
+// ==========================================
+// Laboratory Settings Persistence API
+// ==========================================
+
+export const fetchLabSettings = () => request("/api/settings/lab");
+
+export const saveLabReportSettings = (reportConfig) =>
+  request("/api/settings/report", {
+    method: "PUT",
+    body: JSON.stringify({ report_config: reportConfig }),
+  });
+
+export const saveLabReceiptSettings = (receiptConfig) =>
+  request("/api/settings/receipt", {
+    method: "PUT",
+    body: JSON.stringify({ receipt_config: receiptConfig }),
   });

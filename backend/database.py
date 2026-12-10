@@ -6,6 +6,7 @@ from pathlib import Path
 import os
 import re
 import sqlite3
+import threading
 from flask import g
 from dotenv import load_dotenv
 
@@ -30,6 +31,10 @@ TABLE_PK_MAP = {
     "lab_orders": "id",
     "lab_order_items": "id",
     "lab_order_subtests": "id",
+    "payments_ledger": "id",
+    "referring_doctors": "doctor_id",
+    "lab_settings": "lab_id",
+    "lis_ingestions": "id",
 }
 
 # -----------------------------------------------------------------------------
@@ -129,6 +134,10 @@ CREATE TABLE IF NOT EXISTS lab_orders (
     verified_at TEXT,
     order_status TEXT NOT NULL DEFAULT 'Pending',
     specimens_data TEXT,
+    referring_doctor_id INTEGER,
+    referring_doctor_name TEXT,
+    referring_commission_pct NUMERIC NOT NULL DEFAULT 0,
+    referring_commission_amt NUMERIC NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     FOREIGN KEY (patient_record_id) REFERENCES patients(id)
 );
@@ -164,10 +173,64 @@ CREATE TABLE IF NOT EXISTS lab_order_subtests (
     FOREIGN KEY (order_item_id) REFERENCES lab_order_items(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS payments_ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL,
+    amount NUMERIC NOT NULL,
+    payment_mode TEXT NOT NULL DEFAULT 'Cash',
+    notes TEXT,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (order_id) REFERENCES lab_orders(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS referring_doctors (
+    doctor_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    doctor_name TEXT NOT NULL,
+    clinic_name TEXT,
+    phone TEXT,
+    commission_pct NUMERIC NOT NULL DEFAULT 0,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS lab_settings (
+    lab_id INTEGER PRIMARY KEY REFERENCES labs(lab_id) ON DELETE CASCADE,
+    report_config_json TEXT,
+    receipt_config_json TEXT,
+    updated_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS lis_ingestions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lims_patient_id TEXT NOT NULL,
+    patient_record_id INTEGER,
+    order_id INTEGER,
+    order_no TEXT,
+    machine_sample_id TEXT,
+    analyzer_model TEXT NOT NULL DEFAULT 'Erba H560',
+    erba_record_id INTEGER,
+    abs_unit TEXT,
+    raw_payload_json TEXT NOT NULL,
+    mapped_results_json TEXT,
+    status TEXT NOT NULL DEFAULT 'Processed',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (patient_record_id) REFERENCES patients(id) ON DELETE SET NULL,
+    FOREIGN KEY (order_id) REFERENCES lab_orders(id) ON DELETE SET NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_lab_orders_patient ON lab_orders(patient_record_id);
+CREATE INDEX IF NOT EXISTS idx_lab_orders_created ON lab_orders(created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_lab_orders_sample_created ON lab_orders(sample_collected, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_lab_orders_status_created ON lab_orders(order_status, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_patients_active_id ON patients(is_active, id DESC);
+CREATE INDEX IF NOT EXISTS idx_patients_active_created ON patients(is_active, patient_created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_patients_machine_id ON patients(machine_id);
 CREATE INDEX IF NOT EXISTS idx_order_items_order ON lab_order_items(order_id);
 CREATE INDEX IF NOT EXISTS idx_order_subtests_item ON lab_order_subtests(order_item_id);
 CREATE INDEX IF NOT EXISTS idx_sub_tests_code ON sub_tests(ht_code);
+CREATE INDEX IF NOT EXISTS idx_payments_ledger_order ON payments_ledger(order_id);
+CREATE INDEX IF NOT EXISTS idx_lis_ingestions_order ON lis_ingestions(order_id);
+CREATE INDEX IF NOT EXISTS idx_lis_ingestions_patient ON lis_ingestions(patient_record_id);
 """
 
 # -----------------------------------------------------------------------------
@@ -263,6 +326,10 @@ CREATE TABLE IF NOT EXISTS lab_orders (
     verified_at VARCHAR(64),
     order_status VARCHAR(64) NOT NULL DEFAULT 'Pending',
     specimens_data TEXT,
+    referring_doctor_id INTEGER,
+    referring_doctor_name VARCHAR(255),
+    referring_commission_pct NUMERIC(5, 2) NOT NULL DEFAULT 0,
+    referring_commission_amt NUMERIC(12, 2) NOT NULL DEFAULT 0,
     created_at VARCHAR(64) NOT NULL
 );
 
@@ -294,10 +361,62 @@ CREATE TABLE IF NOT EXISTS lab_order_subtests (
     updated_at VARCHAR(64)
 );
 
+CREATE TABLE IF NOT EXISTS payments_ledger (
+    id SERIAL PRIMARY KEY,
+    order_id INTEGER NOT NULL REFERENCES lab_orders(id) ON DELETE CASCADE,
+    amount NUMERIC(12, 2) NOT NULL,
+    payment_mode VARCHAR(64) NOT NULL DEFAULT 'Cash',
+    notes TEXT,
+    created_at VARCHAR(64) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS referring_doctors (
+    doctor_id SERIAL PRIMARY KEY,
+    doctor_name VARCHAR(255) NOT NULL,
+    clinic_name VARCHAR(255),
+    phone VARCHAR(64),
+    commission_pct NUMERIC(5, 2) NOT NULL DEFAULT 0,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at VARCHAR(64) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS lab_settings (
+    lab_id INTEGER PRIMARY KEY REFERENCES labs(lab_id) ON DELETE CASCADE,
+    report_config_json TEXT,
+    receipt_config_json TEXT,
+    updated_at VARCHAR(64)
+);
+
+CREATE TABLE IF NOT EXISTS lis_ingestions (
+    id SERIAL PRIMARY KEY,
+    lims_patient_id VARCHAR(64) NOT NULL,
+    patient_record_id INTEGER REFERENCES patients(id) ON DELETE SET NULL,
+    order_id INTEGER REFERENCES lab_orders(id) ON DELETE SET NULL,
+    order_no VARCHAR(64),
+    machine_sample_id VARCHAR(128),
+    analyzer_model VARCHAR(64) NOT NULL DEFAULT 'Erba H560',
+    erba_record_id INTEGER,
+    abs_unit VARCHAR(64),
+    raw_payload_json TEXT NOT NULL,
+    mapped_results_json TEXT,
+    status VARCHAR(64) NOT NULL DEFAULT 'Processed',
+    created_at VARCHAR(64) NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_patient ON lab_orders(patient_record_id);
+CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_created ON lab_orders(created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_due ON lab_orders(due_amount);
+CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_sample_created ON lab_orders(sample_collected, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_status_created ON lab_orders(order_status, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_pg_patients_active_id ON patients(is_active, id DESC);
+CREATE INDEX IF NOT EXISTS idx_pg_patients_active_created ON patients(is_active, patient_created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_pg_patients_machine_id ON patients(machine_id);
 CREATE INDEX IF NOT EXISTS idx_pg_order_items_order ON lab_order_items(order_id);
 CREATE INDEX IF NOT EXISTS idx_pg_order_subtests_item ON lab_order_subtests(order_item_id);
 CREATE INDEX IF NOT EXISTS idx_pg_sub_tests_code ON sub_tests(ht_code);
+CREATE INDEX IF NOT EXISTS idx_pg_payments_ledger_order ON payments_ledger(order_id);
+CREATE INDEX IF NOT EXISTS idx_pg_lis_ingestions_order ON lis_ingestions(order_id);
+CREATE INDEX IF NOT EXISTS idx_pg_lis_ingestions_patient ON lis_ingestions(patient_record_id);
 """
 
 
@@ -314,9 +433,14 @@ class PostgresCursorWrapper:
 
     def execute(self, sql, params=None):
         cleaned_sql = sql
-        # Translate SQLite '?' parameter placeholders to '%s' for psycopg2
+        # Translate SQLite '?' parameter placeholders to '%s' for psycopg2,
+        # escaping any literal '%' (e.g. LIKE '%cash%') first so psycopg2
+        # never misinterprets literal percent signs when params are passed.
         if "?" in cleaned_sql:
+            cleaned_sql = re.sub(r"%(?!s\b)", "%%", cleaned_sql)
             cleaned_sql = cleaned_sql.replace("?", "%s")
+        elif params is not None and "%" in cleaned_sql:
+            cleaned_sql = re.sub(r"%(?!s\b)", "%%", cleaned_sql)
 
         # Automatically capture generated primary keys on INSERT if not present
         is_insert = bool(re.match(r"^\s*INSERT\s+INTO\s+(\w+)", cleaned_sql, re.IGNORECASE))
@@ -328,10 +452,25 @@ class PostgresCursorWrapper:
                 pk_col = TABLE_PK_MAP.get(table_name, "id")
                 cleaned_sql = f"{cleaned_sql} RETURNING {pk_col}"
 
-        if params is not None:
-            self._cur.execute(cleaned_sql, params)
-        else:
-            self._cur.execute(cleaned_sql)
+        try:
+            if params is not None:
+                self._cur.execute(cleaned_sql, params)
+            else:
+                self._cur.execute(cleaned_sql)
+        except Exception:
+            if self._conn is not None and not getattr(self._conn, "_has_executed", True) and self._conn._pool is not None:
+                self._conn.reconnect_pooled()
+                import psycopg2.extras
+                self._cur = self._conn._conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+                if params is not None:
+                    self._cur.execute(cleaned_sql, params)
+                else:
+                    self._cur.execute(cleaned_sql)
+            else:
+                raise
+
+        if self._conn is not None:
+            self._conn._has_executed = True
 
         if is_insert and "RETURNING" in cleaned_sql.upper():
             try:
@@ -345,7 +484,7 @@ class PostgresCursorWrapper:
         return self
 
     def executemany(self, sql, seq_of_params):
-        cleaned_sql = sql.replace("?", "%s")
+        cleaned_sql = re.sub(r"%(?!s\b)", "%%", sql).replace("?", "%s")
         self._cur.executemany(cleaned_sql, seq_of_params)
         return self
 
@@ -366,11 +505,28 @@ class PostgresCursorWrapper:
 
 
 class PostgresConnectionWrapper:
-    """Wraps a psycopg2 connection providing execute(), commit(), close()."""
+    """Wraps a psycopg2 connection (optionally pooled) providing execute(), commit(), close()."""
 
-    def __init__(self, raw_conn):
+    def __init__(self, raw_conn, pool=None):
         self._conn = raw_conn
+        self._pool = pool
+        self._has_executed = False
         self.is_postgres = True
+
+    def reconnect_pooled(self):
+        """Discard a stale/dropped pooled connection and acquire a fresh one."""
+        if self._pool is None:
+            return
+        old = self._conn
+        try:
+            self._pool.putconn(old, close=True)
+        except Exception:
+            try:
+                old.close()
+            except Exception:
+                pass
+        self._conn = self._pool.getconn()
+        self._has_executed = False
 
     def cursor(self):
         import psycopg2.extras
@@ -399,24 +555,72 @@ class PostgresConnectionWrapper:
         self._conn.rollback()
 
     def close(self):
-        self._conn.close()
+        if self._conn is None:
+            return
+        raw_conn = self._conn
+        self._conn = None
+        if self._pool is not None:
+            is_closed = bool(getattr(raw_conn, "closed", 0))
+            if not is_closed:
+                try:
+                    raw_conn.rollback()
+                except Exception:
+                    is_closed = True
+            try:
+                self._pool.putconn(raw_conn, close=is_closed)
+            except Exception:
+                try:
+                    raw_conn.close()
+                except Exception:
+                    pass
+        else:
+            raw_conn.close()
 
 
 # -----------------------------------------------------------------------------
-# DATABASE CONNECTION FACTORY
+# DATABASE CONNECTION FACTORY & POSTGRESQL POOL
 # -----------------------------------------------------------------------------
+_pg_pools = {}
+_pg_pool_lock = threading.Lock()
+
+
+def _get_pg_pool(dsn):
+    pool = _pg_pools.get(dsn)
+    if pool is not None:
+        return pool
+    with _pg_pool_lock:
+        pool = _pg_pools.get(dsn)
+        if pool is None:
+            from psycopg2.pool import ThreadedConnectionPool
+            pool = ThreadedConnectionPool(
+                minconn=1,
+                maxconn=int(os.environ.get("PG_POOL_MAX", "10")),
+                dsn=dsn,
+                connect_timeout=5,
+                keepalives=1,
+                keepalives_idle=30,
+                keepalives_interval=10,
+                keepalives_count=3,
+            )
+            _pg_pools[dsn] = pool
+    return pool
+
+
 def is_postgres_configured():
     """Return True if DATABASE_URL points to PostgreSQL."""
     return bool(DATABASE_URL and (DATABASE_URL.startswith("postgresql://") or DATABASE_URL.startswith("postgres://")))
 
 
 def open_database():
-    """Connect to PostgreSQL if DATABASE_URL is set, otherwise use local SQLite."""
+    """Connect to PostgreSQL (via thread-safe pool) if DATABASE_URL is set, otherwise use local SQLite."""
     if is_postgres_configured():
         try:
-            import psycopg2
-            raw_conn = psycopg2.connect(DATABASE_URL, connect_timeout=5)
-            return PostgresConnectionWrapper(raw_conn)
+            pool = _get_pg_pool(DATABASE_URL)
+            raw_conn = pool.getconn()
+            if getattr(raw_conn, "closed", 0):
+                pool.putconn(raw_conn, close=True)
+                raw_conn = pool.getconn()
+            return PostgresConnectionWrapper(raw_conn, pool=pool)
         except Exception as err:
             print(f"[LIMS Database] PostgreSQL connection error ({err}). Falling back to SQLite WAL mode.")
 
@@ -429,6 +633,8 @@ def open_database():
     try:
         connection.execute("PRAGMA journal_mode = WAL")
         connection.execute("PRAGMA synchronous = NORMAL")
+        connection.execute("PRAGMA temp_store = MEMORY")
+        connection.execute("PRAGMA cache_size = -16000")
     except sqlite3.Error:
         pass
     return connection
@@ -602,6 +808,16 @@ def init_db():
         if is_pg:
             # PostgreSQL DDL Initialization
             connection.executescript(POSTGRES_SCHEMA)
+            connection.execute("ALTER TABLE lab_orders ADD COLUMN IF NOT EXISTS referring_doctor_id INTEGER")
+            connection.execute("ALTER TABLE lab_orders ADD COLUMN IF NOT EXISTS referring_doctor_name VARCHAR(255)")
+            connection.execute("ALTER TABLE lab_orders ADD COLUMN IF NOT EXISTS referring_commission_pct NUMERIC(5, 2) NOT NULL DEFAULT 0")
+            connection.execute("ALTER TABLE lab_orders ADD COLUMN IF NOT EXISTS referring_commission_amt NUMERIC(12, 2) NOT NULL DEFAULT 0")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_ref_doc ON lab_orders(referring_doctor_id)")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_sample_created ON lab_orders(sample_collected, created_at DESC, id DESC)")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_status_created ON lab_orders(order_status, created_at DESC, id DESC)")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_patients_active_id ON patients(is_active, id DESC)")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_patients_active_created ON patients(is_active, patient_created_at DESC)")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_patients_machine_id ON patients(machine_id)")
             connection.execute(
                 """
                 INSERT INTO status (status_id, status)
@@ -649,6 +865,23 @@ def init_db():
             if "due_amount" not in order_cols:
                 connection.execute("ALTER TABLE lab_orders ADD COLUMN due_amount NUMERIC NOT NULL DEFAULT 0")
                 connection.execute("UPDATE lab_orders SET due_amount = total - paid_amount")
+            if "referring_doctor_id" not in order_cols:
+                connection.execute("ALTER TABLE lab_orders ADD COLUMN referring_doctor_id INTEGER")
+            if "referring_doctor_name" not in order_cols:
+                connection.execute("ALTER TABLE lab_orders ADD COLUMN referring_doctor_name TEXT")
+            if "referring_commission_pct" not in order_cols:
+                connection.execute("ALTER TABLE lab_orders ADD COLUMN referring_commission_pct NUMERIC NOT NULL DEFAULT 0")
+            if "referring_commission_amt" not in order_cols:
+                connection.execute("ALTER TABLE lab_orders ADD COLUMN referring_commission_amt NUMERIC NOT NULL DEFAULT 0")
+
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_created ON lab_orders(created_at DESC, id DESC)")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_due ON lab_orders(due_amount)")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_lab_orders_ref_doc ON lab_orders(referring_doctor_id)")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_lab_orders_sample_created ON lab_orders(sample_collected, created_at DESC, id DESC)")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_lab_orders_status_created ON lab_orders(order_status, created_at DESC, id DESC)")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_patients_active_id ON patients(is_active, id DESC)")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_patients_active_created ON patients(is_active, patient_created_at DESC)")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_patients_machine_id ON patients(machine_id)")
 
             # Normalize any legacy PT-XXXXXX IDs to simple P1, P2 format
             connection.execute("UPDATE patients SET patient_id = 'P' || id WHERE patient_id LIKE 'PT-%'")

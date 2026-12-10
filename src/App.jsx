@@ -5,15 +5,24 @@ import PatientsPage from "./pages/PatientsPage.jsx";
 import Tests from "./components/Tests.jsx";
 import Diagnosis from "./components/Diagnosis.jsx";
 import SettingsPage from "./pages/SettingsPage.jsx";
+import CollectionPage from "./pages/CollectionPage.jsx";
+import SamplesPage from "./pages/SamplesPage.jsx";
+import DoctorsPage from "./pages/DoctorsPage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
-import { fetchPatients } from "./services/api.js";
+import { clearAllLimsCache } from "./utils/limsCache.js";
+import { fetchLabSettings } from "./services/api.js";
+import { saveReportConfig, normalizeReportConfig } from "./components/settings/reportConfig.js";
+import { saveReceiptConfig, normalizeReceiptConfig } from "./components/patients/receiptConfig.js";
 import { useRouting } from "./hooks/useRouting.js";
 import { useAuth } from "./hooks/useAuth.js";
+import { useKeepAlive } from "./hooks/useKeepAlive.js";
 import { Microscope } from "lucide-react";
 
 export default function App() {
   const { route, navigateTo, page } = useRouting();
   const { user, isAuthenticated, loading: authLoading, login, logout, authError } = useAuth();
+  // Keep Render backend alive every 13 minutes whenever app is open (especially once logged in)
+  useKeepAlive(!authLoading);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
   const [patients, setPatients] = useState([]);
 
@@ -24,28 +33,35 @@ export default function App() {
     }
   }, [authLoading, isAuthenticated, navigateTo]);
 
-  // Fetch live patient records once authenticated
+  // If user is authenticated and visits /login, automatically direct them to Dashboard (/)
+  useEffect(() => {
+    if (!authLoading && isAuthenticated && (window.location.pathname === "/login" || route.path === "/login")) {
+      navigateTo("/", true);
+    }
+  }, [authLoading, isAuthenticated, route.path, navigateTo]);
+
+  // Sync report & receipt configurations from PostgreSQL once authenticated
   useEffect(() => {
     if (!isAuthenticated) return;
-
     let active = true;
-    fetchPatients()
-      .then((data) => {
-        if (active && Array.isArray(data)) {
-          setPatients(data);
+    fetchLabSettings()
+      .then((res) => {
+        if (!active || !res) return;
+        if (res.report_config) {
+          saveReportConfig(normalizeReportConfig(res.report_config));
+        }
+        if (res.receipt_config) {
+          saveReceiptConfig(normalizeReceiptConfig(res.receipt_config));
         }
       })
-      .catch((err) => {
-        console.warn("Patient load deferred:", err.message);
-      });
-
+      .catch(() => {});
     return () => {
       active = false;
     };
-  }, [isAuthenticated]);
-
-  // Clean logout action that clears session and immediately redirects URL to /login
+  }, [isAuthenticated, user?.lab_id]);
+  // Clean logout action that clears session & browser cache and redirects to /login
   const handleLogout = useCallback(async () => {
+    clearAllLimsCache();
     await logout();
     navigateTo("/login", true);
   }, [logout, navigateTo]);
@@ -85,7 +101,7 @@ export default function App() {
       <LoginPage
         onLoginSuccess={async (labCode, username, password) => {
           await login(labCode, username, password);
-          navigateTo(window.location.pathname === "/login" ? "/" : window.location.pathname);
+          navigateTo("/", true);
         }}
         authError={authError}
       />
@@ -96,6 +112,7 @@ export default function App() {
   function renderRoutedPage() {
     switch (page) {
       case "Dashboard":
+      case "Login":
         return <DashboardUI patients={patients} onNavigate={handleDashboardNavigate} />;
       case "Patients":
         return (
@@ -113,7 +130,11 @@ export default function App() {
       case "Settings":
         return <SettingsPage user={user} onNavigate={navigateTo} />;
       case "Samples":
+        return <SamplesPage navigateTo={navigateTo} />;
       case "Collection":
+        return <CollectionPage navigateTo={navigateTo} />;
+      case "Doctors":
+        return <DoctorsPage user={user} />;
       default:
         return (
           <div className="flex h-72 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center shadow-xs">
@@ -133,16 +154,16 @@ export default function App() {
   }
 
   return (
-    <div className="flex min-h-screen bg-slate-100 text-slate-800 font-sans">
+    <div className="flex min-h-screen bg-slate-100 text-slate-800 font-sans print:block print:min-h-0 print:bg-white">
       <NavBar
-        activePage={page}
+        activePage={page === "Login" ? "Dashboard" : page}
         navigateTo={navigateTo}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((value) => !value)}
         user={user}
         onLogout={handleLogout}
       />
-      <main className="ml-18 flex-1 p-3 md:p-4 overflow-x-hidden transition-all">
+      <main className="ml-18 flex-1 p-3 md:p-4 overflow-x-hidden transition-all print:ml-0 print:p-0 print:overflow-visible">
         {renderRoutedPage()}
       </main>
     </div>

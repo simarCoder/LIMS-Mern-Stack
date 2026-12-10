@@ -1,23 +1,23 @@
 /**
- * Comprehensive Directory of Clinical Laboratory Specimen Vacutainer Tubes & Containers
- * Maps diagnostic test panels to their appropriate collection tube with standard color codes.
+ * Directory of Lab Sample Tubes & Cups
+ * Maps each test panel to its matching color-coded collection tube or container.
  */
 
 export const TUBES_CATALOG = [
   {
     id: "serum_sst",
-    name: "Serum",
-    displayName: "Serum (SST / Gel Separator)",
+    name: "Yellow Cap (Serum)",
+    displayName: "Yellow Cap — Serum Gel (LFT, KFT, Thyroid, Lipid)",
     capColor: "#eab308", // Yellow / Gold
     capAccent: "#ca8a04",
-    capLabel: "SST",
-    liquidColor: "#eab308", // Matches tube head
+    capLabel: "YELLOW",
+    liquidColor: "#eab308",
     gelColor: "#fef9c3",
     hasGel: true,
-    additive: "Clot Activator & Polymer Gel",
-    department: "Biochemistry & Serology",
-    defaultSite: "Left Arm (Median Cubital)",
-    defaultTemp: "Room Temperature (20-25°C)",
+    additive: "Gel Separator",
+    department: "Biochemistry",
+    defaultSite: "Left Arm",
+    defaultTemp: "Room Temp (20-25°C)",
     matchKeywords: [
       "crp", "c-reactive", "lft", "liver", "kft", "rft", "kidney", "renal",
       "lipid", "cholesterol", "tft", "thyroid", "t3", "t4", "tsh", "serology",
@@ -28,18 +28,18 @@ export const TUBES_CATALOG = [
   },
   {
     id: "edta",
-    name: "EDTA Whole Blood",
-    displayName: "EDTA Whole Blood",
+    name: "Purple Cap (EDTA)",
+    displayName: "Purple Cap — EDTA Blood (CBC, HbA1c, Blood Group)",
     capColor: "#a855f7", // Purple / Lavender
     capAccent: "#7e22ce",
-    capLabel: "K2 EDTA",
-    liquidColor: "#a855f7", // Matches tube head (Purple/Lavender)
+    capLabel: "PURPLE",
+    liquidColor: "#a855f7",
     gelColor: null,
     hasGel: false,
-    additive: "K2 / K3 EDTA Anticoagulant",
-    department: "Haematology",
-    defaultSite: "Left Arm (Median Cubital)",
-    defaultTemp: "Room Temperature (20-25°C)",
+    additive: "EDTA (Whole Blood)",
+    department: "Blood Counts",
+    defaultSite: "Left Arm",
+    defaultTemp: "Room Temp (20-25°C)",
     matchKeywords: [
       "cbc", "complete blood", "haematology", "hematology", "hb", "haemoglobin",
       "hemoglobin", "wbc", "rbc", "platelet", "pcv", "mcv", "mch", "mchc",
@@ -49,18 +49,18 @@ export const TUBES_CATALOG = [
   },
   {
     id: "fluoride",
-    name: "FFP",
-    displayName: "Fluoride / FFP (Glucose Plasma)",
+    name: "Grey Cap (Sugar)",
+    displayName: "Grey Cap — Blood Sugar (Fasting / PP / Random)",
     capColor: "#64748b", // Grey
     capAccent: "#475569",
-    capLabel: "Na-F",
-    liquidColor: "#64748b", // Matches tube head (Grey)
+    capLabel: "GREY",
+    liquidColor: "#64748b",
     gelColor: null,
     hasGel: false,
-    additive: "Sodium Fluoride & Potassium Oxalate",
-    department: "Clinical Biochemistry",
-    defaultSite: "Left Arm (Median Cubital)",
-    defaultTemp: "Refrigerated (2-8°C)",
+    additive: "Fluoride (Sugar)",
+    department: "Blood Sugar",
+    defaultSite: "Left Arm",
+    defaultTemp: "Fridge (2-8°C)",
     matchKeywords: [
       "fbs", "glucose", "sugar", "fasting blood sugar", "ppbs", "rbs",
       "random blood sugar", "gtt", "ogtt", "lactate", "ffp",
@@ -68,18 +68,18 @@ export const TUBES_CATALOG = [
   },
   {
     id: "urine",
-    name: "Urine",
-    displayName: "Urine (Sterile Specimen Cup)",
+    name: "Urine Cup",
+    displayName: "Blue Cap Cup — Urine Sample",
     capColor: "#0284c7", // Blue screw cap
     capAccent: "#0369a1",
-    capLabel: "STERILE",
+    capLabel: "URINE",
     isCup: true,
-    liquidColor: "#0284c7", // Matches tube head (Blue)
+    liquidColor: "#0284c7",
     hasGel: false,
-    additive: "None (Clean Catch Sterile)",
-    department: "Clinical Pathology",
-    defaultSite: "Clean Catch Midstream",
-    defaultTemp: "Room Temperature (20-25°C)",
+    additive: "Sterile Cup",
+    department: "Urine Tests",
+    defaultSite: "Patient Sample Cup",
+    defaultTemp: "Room Temp (20-25°C)",
     matchKeywords: [
       "urine", "urine_re", "urinalysis", "pus cells", "urine protein",
       "urine glucose", "microscopic", "upt", "pregnancy", "culture",
@@ -87,17 +87,17 @@ export const TUBES_CATALOG = [
   },
   {
     id: "citrate",
-    name: "Sodium Citrate 3.2%",
-    displayName: "Sodium Citrate 3.2% (Coagulation)",
+    name: "Light Blue Cap (Clotting)",
+    displayName: "Light Blue Cap — Clotting Tests (PT / INR / D-Dimer)",
     capColor: "#38bdf8", // Light Blue
     capAccent: "#0284c7",
-    capLabel: "Citrate",
-    liquidColor: "#38bdf8", // Matches tube head (Light Blue)
+    capLabel: "LT BLUE",
+    liquidColor: "#38bdf8",
     hasGel: false,
-    additive: "3.2% Buffered Sodium Citrate (1:9)",
-    department: "Coagulation",
-    defaultSite: "Right Arm (Median Cubital)",
-    defaultTemp: "Room Temperature (20-25°C)",
+    additive: "Citrate (Clotting)",
+    department: "Clotting",
+    defaultSite: "Right Arm",
+    defaultTemp: "Room Temp (20-25°C)",
     matchKeywords: [
       "pt", "inr", "prothrombin", "aptt", "coagulation", "d-dimer",
       "fibrinogen", "thrombin", "bleeding", "clotting",
@@ -105,17 +105,17 @@ export const TUBES_CATALOG = [
   },
   {
     id: "plain_serum",
-    name: "Plain (Red)",
-    displayName: "Plain / Clot Activator (No Gel)",
+    name: "Red Cap (Plain)",
+    displayName: "Red Cap — Plain Blood (HIV, HBsAg, Widal, Dengue)",
     capColor: "#ef4444", // Red
     capAccent: "#b91c1c",
-    capLabel: "Plain",
-    liquidColor: "#ef4444", // Matches tube head (Red)
+    capLabel: "RED",
+    liquidColor: "#ef4444",
     hasGel: false,
-    additive: "Silica Clot Activator (No Gel)",
-    department: "Blood Bank & Immunology",
-    defaultSite: "Left Arm (Median Cubital)",
-    defaultTemp: "Room Temperature (20-25°C)",
+    additive: "Plain (No Gel)",
+    department: "Immunology",
+    defaultSite: "Left Arm",
+    defaultTemp: "Room Temp (20-25°C)",
     matchKeywords: [
       "crossmatch", "blood bank", "hiv", "hbsag", "hcv", "vdrl",
       "widal", "dengue", "typhi", "antibodies", "ra factor", "aso",
@@ -123,65 +123,65 @@ export const TUBES_CATALOG = [
   },
   {
     id: "heparin",
-    name: "Heparin",
-    displayName: "Sodium / Lithium Heparin",
+    name: "Green Cap (Heparin)",
+    displayName: "Green Cap — Heparin Tube (Blood Gas / Ammonia)",
     capColor: "#22c55e", // Green
     capAccent: "#15803d",
-    capLabel: "Heparin",
-    liquidColor: "#22c55e", // Matches tube head (Green)
+    capLabel: "GREEN",
+    liquidColor: "#22c55e",
     hasGel: false,
-    additive: "Lithium Heparin Anticoagulant",
-    department: "Critical Care & Cytogenetics",
-    defaultSite: "Radial Artery / Vein",
-    defaultTemp: "On Ice / STAT",
+    additive: "Heparin",
+    department: "Special Tests",
+    defaultSite: "Left Arm",
+    defaultTemp: "Keep Cool / Urgent",
     matchKeywords: [
       "abg", "blood gas", "ammonia", "cytogenetics", "hla", "stat",
     ],
   },
   {
     id: "esr_black",
-    name: "Sodium Citrate (ESR)",
-    displayName: "Sodium Citrate (Westergren ESR)",
+    name: "Black Cap (ESR)",
+    displayName: "Black Cap — ESR Tube",
     capColor: "#1e293b", // Black
     capAccent: "#0f172a",
     capLabel: "ESR",
-    liquidColor: "#1e293b", // Matches tube head (Black/Dark Slate)
+    liquidColor: "#1e293b",
     hasGel: false,
-    additive: "3.8% Sodium Citrate (1:4 ratio)",
-    department: "Haematology",
-    defaultSite: "Right Arm (Median Cubital)",
-    defaultTemp: "Room Temperature (20-25°C)",
+    additive: "ESR Citrate",
+    department: "Blood Counts",
+    defaultSite: "Right Arm",
+    defaultTemp: "Room Temp (20-25°C)",
     matchKeywords: ["esr", "westergren", "erythrocyte sedimentation"],
   },
   {
     id: "trace_elements",
-    name: "Trace Elements",
-    displayName: "Trace Elements (Royal Blue)",
+    name: "Dark Blue Cap (Metals)",
+    displayName: "Dark Blue Cap — Trace Metals (Lead, Zinc, Copper)",
     capColor: "#1d4ed8", // Royal Blue
     capAccent: "#1e40af",
-    capLabel: "Trace",
-    liquidColor: "#1d4ed8", // Matches tube head (Royal Blue)
+    capLabel: "DK BLUE",
+    liquidColor: "#1d4ed8",
     hasGel: false,
-    additive: "K2 EDTA (Trace-Element Free)",
-    department: "Toxicology",
+    additive: "Metal-Free EDTA",
+    department: "Special Tests",
     defaultSite: "Left Arm",
-    defaultTemp: "Refrigerated (2-8°C)",
+    defaultTemp: "Fridge (2-8°C)",
     matchKeywords: ["lead", "copper", "zinc", "arsenic", "mercury", "toxicology"],
   },
   {
     id: "stool",
-    name: "Stool Container",
-    displayName: "Stool Specimen Container",
+    name: "Stool Cup",
+    displayName: "Brown Cap Cup — Stool Sample",
     capColor: "#92400e", // Brown cap
     capAccent: "#78350f",
     capLabel: "STOOL",
     isCup: true,
-    liquidColor: "#92400e", // Matches tube head (Brown)
+    liquidColor: "#92400e",
     hasGel: false,
-    additive: "None (Clean Specimen Spoon Cup)",
-    department: "Clinical Pathology",
-    defaultSite: "Stool Collection",
-    defaultTemp: "Room Temperature (20-25°C)",
+    additive: "Clean Sample Cup",
+    department: "Stool Tests",
+    defaultSite: "Patient Sample Cup",
+    defaultTemp: "Room Temp (20-25°C)",
     matchKeywords: ["stool", "fecal", "occult", "ova", "cyst"],
   },
 ];
@@ -221,7 +221,7 @@ export function mapTestsToSpecimens(testItems = []) {
         quantity: 1,
         collected: false,
         status: "Pending",
-        phlebotomist: "Staff Phlebotomist",
+        phlebotomist: "Collection Staff",
         collectionDate: new Date().toISOString().split("T")[0],
         collectionTime: new Date().toLocaleTimeString("en-IN", {
           hour: "2-digit",
@@ -251,7 +251,7 @@ export function mapTestsToSpecimens(testItems = []) {
       quantity: 1,
       collected: false,
       status: "Pending",
-      phlebotomist: "Staff Phlebotomist",
+      phlebotomist: "Collection Staff",
       collectionDate: new Date().toISOString().split("T")[0],
       collectionTime: new Date().toLocaleTimeString("en-IN", {
         hour: "2-digit",
@@ -260,7 +260,7 @@ export function mapTestsToSpecimens(testItems = []) {
       }),
       site: def.defaultSite,
       temperature: def.defaultTemp,
-      assignedTests: ["Demographic Accession"],
+      assignedTests: ["General Registration"],
     });
   }
 

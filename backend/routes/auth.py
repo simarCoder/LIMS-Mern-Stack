@@ -1,7 +1,8 @@
 """
 Authentication Routes — Login, logout, session verification, and lab lookup.
 """
-from flask import Blueprint, jsonify, request, session
+import time
+from flask import Blueprint, g, jsonify, request, session
 from database import get_db
 from services.common import api_error
 from services.auth_service import (
@@ -45,11 +46,14 @@ def login():
     db = get_db()
     try:
         user = validate_login(db, lab_code, username, password)
-        # Store user identity in server-side session
+        # Store non-sensitive user identity & activity timestamp in server-signed HttpOnly session
         session.clear()
         session["user_id"] = user["user_id"]
         session["lab_id"] = user["lab_id"]
-        session.permanent = True  # Lasts across browser sessions
+        session["username"] = user["username"]
+        session["role"] = user["role"]
+        session["last_active"] = int(time.time())
+        session.permanent = True  # Auto-expires after 6 hours of inactivity
         return jsonify({
             "message": "Login successful.",
             "user": user,
@@ -60,8 +64,9 @@ def login():
 
 @bp.post("/api/auth/logout")
 def logout():
-    """Clear server session and log user out."""
+    """Clear server session, delete session cookie, and log user out."""
     session.clear()
+    g.clear_session_cookie = True
     return jsonify({"message": "Successfully logged out."})
 
 
@@ -69,16 +74,18 @@ def logout():
 def me():
     """
     Return currently authenticated user from session.
-    Returns 401 if not logged in.
+    Returns 401 if not logged in or expired due to 6-hour inactivity.
     """
     user_id = session.get("user_id")
     if not user_id:
+        g.clear_session_cookie = True
         return api_error("Not authenticated.", 401)
 
     db = get_db()
     user = get_user_by_id(db, user_id)
     if not user:
         session.clear()
+        g.clear_session_cookie = True
         return api_error("User session expired or invalid.", 401)
 
     return jsonify({"user": user})

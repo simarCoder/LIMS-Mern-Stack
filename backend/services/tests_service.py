@@ -52,73 +52,65 @@ def status_exists(connection, status_id):
 # Serialization
 # ──────────────────────────────────────────────────────────────
 
-def test_to_dict(connection, test_row):
-    """Convert a head_tests Row + its sub_tests into an API-friendly dict.
+def tests_to_dicts(connection, test_rows):
+    """Batch-serialize multiple head_tests and their sub_tests in 2 queries."""
+    if not test_rows:
+        return []
 
-    The returned dictionary contains every field the React frontend needs
-    to display or edit a test panel and its parameters.
+    status_rows = connection.execute("SELECT status_id, status FROM status").fetchall()
+    status_map = {r["status_id"]: r["status"] for r in status_rows}
 
-    Parameters
-    ----------
-    connection : sqlite3.Connection
-        Active database connection (needed to resolve the status label and
-        to fetch child sub-test rows).
-    test_row : sqlite3.Row
-        A single row from the ``head_tests`` table.
-
-    Returns
-    -------
-    dict
-        Fully serialized test panel including a ``sub_tests`` list ordered
-        by print sequence (the order they should appear on a lab report).
-    """
-    # Resolve the human-readable status label (e.g. "Active" / "Inactive")
-    status = connection.execute(
-        "SELECT status FROM status WHERE status_id = ?", (test_row["ht_status"],)
-    ).fetchone()
-
-    # Fetch all sub-test (parameter) rows for this head test, ordered by
-    # print sequence so the report prints in the correct clinical order.
+    ht_codes = [r["ht_code"] for r in test_rows]
+    placeholders = ",".join("?" for _ in ht_codes)
     sub_rows = connection.execute(
-        """
-        SELECT sub_test_id, st_name, st_method, st_print_seq, st_default_value,
+        f"""
+        SELECT sub_test_id, ht_code, st_name, st_method, st_print_seq, st_default_value,
                st_ref_ranges, st_type, st_unit, st_interpretation
         FROM sub_tests
-        WHERE ht_code = ?
+        WHERE ht_code IN ({placeholders})
         ORDER BY st_print_seq, sub_test_id
         """,
-        (test_row["ht_code"],),
+        ht_codes,
     ).fetchall()
 
-    return {
-        # --- Head test (panel) fields ---
-        "head_test_id": test_row["head_test_id"],
-        "ht_code":      test_row["ht_code"],
-        "ht_name":      test_row["ht_name"],
-        "ht_heading":   test_row["ht_heading"] or "",
-        "ht_status":    status["status"] if status else None,
-        "ht_status_id": test_row["ht_status"],
-        "ht_amount":    float(test_row["ht_amount"] or 0),
-        "ht_type":      test_row["ht_type"] or "",
-        "ht_ref_ranges":     test_row["ht_ref_ranges"] or "",
-        "ht_interpretation": test_row["ht_interpretation"] or "",
-
-        # --- Sub-tests (parameters) list ---
-        "sub_tests": [
+    subs_by_code = {}
+    for row in sub_rows:
+        subs_by_code.setdefault(row["ht_code"], []).append(
             {
-                "sub_test_id":     row["sub_test_id"],
-                "st_name":         row["st_name"],
-                "st_method":       row["st_method"] or "",
-                "st_print_seq":    row["st_print_seq"],
+                "sub_test_id": row["sub_test_id"],
+                "st_name": row["st_name"],
+                "st_method": row["st_method"] or "",
+                "st_print_seq": row["st_print_seq"],
                 "st_default_value": row["st_default_value"] or "",
-                "st_ref_ranges":   row["st_ref_ranges"] or "",
-                "st_type":         row["st_type"] or "",
-                "st_unit":         row["st_unit"] or "",
+                "st_ref_ranges": row["st_ref_ranges"] or "",
+                "st_type": row["st_type"] or "",
+                "st_unit": row["st_unit"] or "",
                 "st_interpretation": row["st_interpretation"] or "",
             }
-            for row in sub_rows
-        ],
-    }
+        )
+
+    return [
+        {
+            "head_test_id": test_row["head_test_id"],
+            "ht_code": test_row["ht_code"],
+            "ht_name": test_row["ht_name"],
+            "ht_heading": test_row["ht_heading"] or "",
+            "ht_status": status_map.get(test_row["ht_status"]),
+            "ht_status_id": test_row["ht_status"],
+            "ht_amount": float(test_row["ht_amount"] or 0),
+            "ht_type": test_row["ht_type"] or "",
+            "ht_ref_ranges": test_row["ht_ref_ranges"] or "",
+            "ht_interpretation": test_row["ht_interpretation"] or "",
+            "sub_tests": subs_by_code.get(test_row["ht_code"], []),
+        }
+        for test_row in test_rows
+    ]
+
+
+def test_to_dict(connection, test_row):
+    if test_row is None:
+        return None
+    return tests_to_dicts(connection, [test_row])[0]
 
 
 # ──────────────────────────────────────────────────────────────

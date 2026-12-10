@@ -10,23 +10,48 @@ import {
   RefreshCw,
   ChevronDown,
   ChevronUp,
-  AlertCircle,
-  CheckCircle2,
   X,
   Lock,
+  ArrowUp,
+  ArrowDown,
+  Heading,
 } from "lucide-react";
+import { useFeedback } from "../hooks/useFeedback";
+import FeedbackBanner from "./common/FeedbackBanner";
 import {
   fetchTestCatalog,
   fetchStatuses,
   createTest,
   updateTest,
+  updateTestSequence,
   deleteTest as deleteTestApi,
 } from "../services/api";
+import { invalidateDomainCache, setCachedTestCatalog } from "../utils/limsCache";
 
-function createBlankSubTest(sequenceNumber = 1) {
+// Custom crisp SVG icon for Sub-Test Sequence & Headings Manager
+function SequenceSvgIcon({ className = "w-3.5 h-3.5" }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M4 5h2M4 10h2M4 15h2" />
+      <path d="M9 5h7M9 10h7M9 15h7" />
+      <path d="M14 2l2 2-2 2M14 13l2 2-2 2" />
+    </svg>
+  );
+}
+
+function createBlankSubTest(sequenceNumber = 1, type = "Numeric") {
   return {
     st_name: "",
-    st_type: "Numeric",
+    st_type: type,
     st_unit: "",
     st_method: "",
     st_default_value: "",
@@ -70,9 +95,19 @@ export default function Tests({ user }) {
   const [selectedCategory, setSelectedCategory] = useState("All");
 
   // Notifications & modals
-  const [feedback, setFeedback] = useState({ type: "", message: "" });
+  const { feedback, setFeedback, clearFeedback } = useFeedback();
   const [deleteCandidate, setDeleteCandidate] = useState(null);
   const [expandedRowId, setExpandedRowId] = useState(null);
+
+  // Dedicated Sequence & Headings Manager sub-window state
+  const [sequenceModal, setSequenceModal] = useState({
+    isOpen: false,
+    test: null,
+    items: [],
+    newHeadingName: "",
+    isSaving: false,
+    sourceMode: "catalog", // "catalog" (saves straight to API) or "form" (updates open form)
+  });
 
   // Role permissions: Admin and Developer can freely update test codes
   const canEditCode = useMemo(() => {
@@ -154,14 +189,125 @@ export default function Tests({ user }) {
     setForm((prev) => ({ ...prev, [name]: value }));
   }
 
-  function addSubTest() {
+  function addSubTest(type = "Numeric") {
     setForm((prev) => ({
       ...prev,
       sub_tests: [
         ...prev.sub_tests,
-        createBlankSubTest(prev.sub_tests.length + 1),
+        createBlankSubTest(prev.sub_tests.length + 1, type),
       ],
     }));
+  }
+
+  // Open Dedicated Sequence & Headings Swapper Sub-Window
+  function openSequenceManager(testObj, sourceMode = "catalog") {
+    const rawSubs = Array.isArray(testObj?.sub_tests) ? testObj.sub_tests : [];
+    const sorted = [...rawSubs]
+      .sort((a, b) => (a.st_print_seq || 999) - (b.st_print_seq || 999))
+      .map((st, i) => ({ ...st, st_print_seq: i + 1 }));
+    setSequenceModal({
+      isOpen: true,
+      test: testObj,
+      items: sorted,
+      newHeadingName: "",
+      isSaving: false,
+      sourceMode,
+    });
+  }
+
+  // Swap item at fromIndex directly with item at targetSeq (1-based) and keep clean 1..N
+  function handleSequenceSwap(fromIndex, targetPos1Based) {
+    const toIndex = targetPos1Based - 1;
+    setSequenceModal((prev) => {
+      if (toIndex < 0 || toIndex >= prev.items.length || fromIndex === toIndex) {
+        return prev;
+      }
+      const next = [...prev.items];
+      const temp = next[fromIndex];
+      next[fromIndex] = next[toIndex];
+      next[toIndex] = temp;
+      return {
+        ...prev,
+        items: next.map((item, idx) => ({ ...item, st_print_seq: idx + 1 })),
+      };
+    });
+  }
+
+  function handleAddHeadingInModal() {
+    const title = sequenceModal.newHeadingName.trim();
+    if (!title) return;
+    setSequenceModal((prev) => {
+      const next = [
+        ...prev.items,
+        {
+          ...createBlankSubTest(prev.items.length + 1, "Heading"),
+          st_name: title,
+        },
+      ];
+      return {
+        ...prev,
+        newHeadingName: "",
+        items: next.map((item, idx) => ({ ...item, st_print_seq: idx + 1 })),
+      };
+    });
+  }
+
+  function handleRemoveItemInModal(index) {
+    setSequenceModal((prev) => ({
+      ...prev,
+      items: prev.items
+        .filter((_, idx) => idx !== index)
+        .map((item, idx) => ({ ...item, st_print_seq: idx + 1 })),
+    }));
+  }
+
+  async function handleSaveSequenceModal() {
+    if (!sequenceModal.test) return;
+    const normalized = sequenceModal.items.map((item, idx) => ({
+      ...item,
+      st_name: (item.st_name || "").trim(),
+      st_print_seq: idx + 1,
+    }));
+
+    if (sequenceModal.sourceMode === "form") {
+      setForm((prev) => ({ ...prev, sub_tests: normalized }));
+      setSequenceModal((prev) => ({ ...prev, isOpen: false }));
+      return;
+    }
+
+    setSequenceModal((prev) => ({ ...prev, isSaving: true }));
+    try {
+      const res = await updateTestSequence(sequenceModal.test.head_test_id, normalized);
+      const updatedTest = res?.test;
+      if (updatedTest) {
+        setTests((prev) => {
+          const next = prev.map((t) =>
+            t.head_test_id === updatedTest.head_test_id ? updatedTest : t
+          );
+          setCachedTestCatalog(next.filter((t) => (t.ht_status || "Active").toLowerCase() === "active"));
+          return next;
+        });
+      }
+      invalidateDomainCache("diagnosis");
+      setSequenceModal({
+        isOpen: false,
+        test: null,
+        items: [],
+        newHeadingName: "",
+        isSaving: false,
+        sourceMode: "catalog",
+      });
+      setFeedback({
+        type: "success",
+        message: `Sequence (1–${normalized.length}) & headings saved for "${sequenceModal.test.ht_name}".`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message: err.message || "Could not save sub-test sequence.",
+      });
+      setSequenceModal((prev) => ({ ...prev, isSaving: false }));
+    }
   }
 
   function removeSubTest(index) {
@@ -266,6 +412,7 @@ export default function Tests({ user }) {
         });
       }
 
+      invalidateDomainCache("diagnosis");
       resetForm();
       await loadCatalog();
     } catch (err) {
@@ -369,32 +516,7 @@ export default function Tests({ user }) {
       </div>
 
       {/* Global Feedback Banner */}
-      {feedback.message && (
-        <div
-          role={feedback.type === "error" ? "alert" : "status"}
-          className={`flex items-center justify-between rounded-lg border px-3.5 py-2 text-xs font-semibold ${
-            feedback.type === "error"
-              ? "border-rose-200 bg-rose-50 text-rose-800"
-              : "border-emerald-200 bg-emerald-50 text-emerald-800"
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {feedback.type === "error" ? (
-              <AlertCircle size={15} className="shrink-0 text-rose-600" />
-            ) : (
-              <CheckCircle2 size={15} className="shrink-0 text-emerald-600" />
-            )}
-            <span>{feedback.message}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setFeedback({ type: "", message: "" })}
-            className="text-xs font-bold opacity-60 hover:opacity-100 cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
+      <FeedbackBanner feedback={feedback} onDismiss={clearFeedback} compact />
 
       {/* High-Density Compact Test Form */}
       {showForm && (
@@ -553,18 +675,36 @@ export default function Tests({ user }) {
 
           {/* Sub-Test Parameters (High Density Table to Eliminate Scrolling) */}
           <div className="border-t border-slate-100 pt-3 space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between flex-wrap gap-2">
               <span className="text-xs font-bold text-slate-800">
-                Reportable Sub-Test Parameters ({form.sub_tests.length})
+                Reportable Parameters & Section Headings ({form.sub_tests.length})
               </span>
-              <button
-                type="button"
-                onClick={addSubTest}
-                className="inline-flex items-center gap-1 rounded bg-teal-50 px-2 py-1 text-xs font-bold text-teal-800 hover:bg-teal-100 cursor-pointer"
-              >
-                <Plus size={13} />
-                <span>Add Parameter</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openSequenceManager(form, "form")}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  <SequenceSvgIcon className="w-3.5 h-3.5 text-teal-700" />
+                  <span>Arrange Sequence</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addSubTest("Heading")}
+                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-800 hover:bg-indigo-100 cursor-pointer"
+                >
+                  <Heading size={13} />
+                  <span>Add Heading</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addSubTest("Numeric")}
+                  className="inline-flex items-center gap-1 rounded-lg bg-teal-50 border border-teal-200 px-2.5 py-1 text-xs font-bold text-teal-800 hover:bg-teal-100 cursor-pointer"
+                >
+                  <Plus size={13} />
+                  <span>Add Parameter</span>
+                </button>
+              </div>
             </div>
 
             <div className="overflow-x-auto rounded-lg border border-slate-200">
@@ -581,9 +721,14 @@ export default function Tests({ user }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {form.sub_tests.map((st, index) => (
-                    <tr key={index} className="hover:bg-slate-50/50">
-                      <td className="px-2.5 py-1 text-center font-mono text-slate-400">
+                  {form.sub_tests.map((st, index) => {
+                    const isHeading = (st.st_type || "").toLowerCase() === "heading";
+                    return (
+                    <tr
+                      key={index}
+                      className={isHeading ? "bg-indigo-50/50" : "hover:bg-slate-50/50"}
+                    >
+                      <td className="px-2.5 py-1 text-center font-mono text-slate-500 font-bold">
                         {index + 1}
                       </td>
                       <td className="px-2 py-1">
@@ -593,42 +738,49 @@ export default function Tests({ user }) {
                           onChange={(e) =>
                             handleSubTestChange(index, "st_name", e.target.value)
                           }
-                          placeholder="e.g. Haemoglobin"
-                          className="w-full rounded border border-slate-200 px-2 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                          placeholder={isHeading ? "Section Heading (e.g. DIFFERENTIAL COUNT)" : "e.g. Haemoglobin"}
+                          className={`w-full rounded border px-2 py-1 text-xs focus:border-teal-600 focus:outline-none ${
+                            isHeading
+                              ? "border-indigo-300 bg-white font-bold text-indigo-950 uppercase tracking-wide"
+                              : "border-slate-200 text-slate-900"
+                          }`}
                           required
                         />
                       </td>
                       <td className="px-2 py-1">
                         <input
                           type="text"
-                          value={st.st_unit}
+                          disabled={isHeading}
+                          value={isHeading ? "" : st.st_unit}
                           onChange={(e) =>
                             handleSubTestChange(index, "st_unit", e.target.value)
                           }
-                          placeholder="g/dL"
-                          className="w-full rounded border border-slate-200 px-2 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                          placeholder={isHeading ? "—" : "g/dL"}
+                          className="w-full rounded border border-slate-200 px-2 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none disabled:bg-slate-100/60"
                         />
                       </td>
                       <td className="px-2 py-1">
                         <input
                           type="text"
-                          value={st.st_ref_ranges}
+                          disabled={isHeading}
+                          value={isHeading ? "" : st.st_ref_ranges}
                           onChange={(e) =>
                             handleSubTestChange(index, "st_ref_ranges", e.target.value)
                           }
-                          placeholder="13.0 - 17.0"
-                          className="w-full rounded border border-slate-200 px-2 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                          placeholder={isHeading ? "Section Heading" : "13.0 - 17.0"}
+                          className="w-full rounded border border-slate-200 px-2 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none disabled:bg-slate-100/60"
                         />
                       </td>
                       <td className="px-2 py-1">
                         <input
                           type="text"
-                          value={st.st_method}
+                          disabled={isHeading}
+                          value={isHeading ? "" : st.st_method}
                           onChange={(e) =>
                             handleSubTestChange(index, "st_method", e.target.value)
                           }
-                          placeholder="Cyanmethemoglobin"
-                          className="w-full rounded border border-slate-200 px-2 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                          placeholder={isHeading ? "—" : "Cyanmethemoglobin"}
+                          className="w-full rounded border border-slate-200 px-2 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none disabled:bg-slate-100/60"
                         />
                       </td>
                       <td className="px-2 py-1">
@@ -641,6 +793,7 @@ export default function Tests({ user }) {
                         >
                           <option value="Numeric">Numeric</option>
                           <option value="Text">Text</option>
+                          <option value="Heading">Heading</option>
                         </select>
                       </td>
                       <td className="px-2 py-1 text-center">
@@ -654,7 +807,8 @@ export default function Tests({ user }) {
                         </button>
                       </td>
                     </tr>
-                  ))}
+                  );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -792,17 +946,20 @@ export default function Tests({ user }) {
                       )}
 
                       {isExpanded && test.sub_tests && (
-                        <div className="mt-1.5 rounded bg-slate-50 p-2 border border-slate-200 text-[11px] text-slate-700 space-y-0.5">
-                          {test.sub_tests.map((st, i) => (
-                            <div key={st.sub_test_id || i} className="flex justify-between">
-                              <span>
-                                {i + 1}. {st.st_name}
-                              </span>
-                              <span className="text-slate-500 font-mono text-[10px]">
-                                {st.st_ref_ranges || st.st_unit || "—"}
-                              </span>
-                            </div>
-                          ))}
+                        <div className="mt-1.5 rounded-lg bg-slate-50 p-2 border border-slate-200 text-[11px] text-slate-700 space-y-0.5">
+                          {test.sub_tests.map((st, i) => {
+                            const isHeading = (st.st_type || "").toLowerCase() === "heading";
+                            return (
+                              <div key={st.sub_test_id || i} className="flex justify-between gap-2">
+                                <span className={isHeading ? "font-bold text-indigo-900 uppercase text-[10px]" : ""}>
+                                  {i + 1}. {st.st_name}
+                                </span>
+                                <span className="text-slate-500 font-mono text-[10px]">
+                                  {isHeading ? "Heading" : st.st_ref_ranges || st.st_unit || "—"}
+                                </span>
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
                     </td>
@@ -830,9 +987,17 @@ export default function Tests({ user }) {
                       <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
+                          onClick={() => openSequenceManager(test, "catalog")}
+                          title="Arrange Headings & Sub-Test Sequence (Auto-Swap 1..N)"
+                          className="rounded-lg p-1.5 text-teal-700 hover:bg-teal-50 border border-transparent hover:border-teal-200 transition cursor-pointer"
+                        >
+                          <SequenceSvgIcon className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => startEdit(test)}
                           title="Edit test"
-                          className="rounded p-1 text-slate-600 hover:text-teal-700 hover:bg-slate-100 transition cursor-pointer"
+                          className="rounded-lg p-1.5 text-slate-600 hover:text-teal-700 hover:bg-slate-100 transition cursor-pointer"
                         >
                           <Pencil size={13} />
                         </button>
@@ -840,7 +1005,7 @@ export default function Tests({ user }) {
                           type="button"
                           onClick={() => setDeleteCandidate(test)}
                           title="Delete test"
-                          className="rounded p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                          className="rounded-lg p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
                         >
                           <Trash2 size={13} />
                         </button>
@@ -858,6 +1023,196 @@ export default function Tests({ user }) {
           </div>
         )}
       </div>
+
+      {/* Dedicated Sub-Test Sequence & Headings Swapper Modal */}
+      {sequenceModal.isOpen && sequenceModal.test && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 bg-slate-50/70">
+              <div className="flex items-center gap-2.5">
+                <span className="grid h-9 w-9 place-items-center rounded-xl bg-teal-600 text-white">
+                  <SequenceSvgIcon className="w-4 h-4" />
+                </span>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Parameter & Heading Sequence ({sequenceModal.test.ht_code})
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Select a target number on any row to auto-swap positions cleanly (1 to {sequenceModal.items.length}).
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSequenceModal((p) => ({ ...p, isOpen: false }))}
+                className="rounded-lg p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Add Section Heading Quick Bar */}
+            <div className="flex items-center gap-2 border-b border-slate-100 px-5 py-2.5 bg-white">
+              <input
+                type="text"
+                value={sequenceModal.newHeadingName}
+                onChange={(e) =>
+                  setSequenceModal((p) => ({ ...p, newHeadingName: e.target.value }))
+                }
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleAddHeadingInModal();
+                  }
+                }}
+                placeholder="Add new section heading (e.g. DIFFERENTIAL COUNT)..."
+                className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs text-slate-900 outline-none focus:border-teal-600"
+              />
+              <button
+                type="button"
+                onClick={handleAddHeadingInModal}
+                disabled={!sequenceModal.newHeadingName.trim()}
+                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-800 hover:bg-indigo-100 disabled:opacity-40 cursor-pointer"
+              >
+                <Heading size={13} />
+                <span>Add Heading</span>
+              </button>
+            </div>
+
+            {/* Scrollable Ordered List */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-1.5 bg-slate-50/40">
+              {sequenceModal.items.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  No parameters or headings in this test yet.
+                </div>
+              ) : (
+                sequenceModal.items.map((st, idx) => {
+                  const isHeading = (st.st_type || "").toLowerCase() === "heading";
+                  return (
+                    <div
+                      key={`${st.sub_test_id || "new"}_${idx}`}
+                      className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-2 text-xs transition ${
+                        isHeading
+                          ? "border-indigo-200 bg-indigo-50/70"
+                          : "border-slate-200 bg-white"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-slate-100 font-mono text-[11px] font-bold text-slate-800">
+                          {idx + 1}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`truncate ${
+                                isHeading
+                                  ? "font-bold text-indigo-950 uppercase tracking-wide"
+                                  : "font-semibold text-slate-900"
+                              }`}
+                            >
+                              {st.st_name}
+                            </span>
+                            <span
+                              className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold shrink-0 ${
+                                isHeading
+                                  ? "bg-indigo-100 text-indigo-800"
+                                  : "bg-slate-100 text-slate-600"
+                              }`}
+                            >
+                              {isHeading ? "Heading" : st.st_type || "Numeric"}
+                            </span>
+                          </div>
+                          {!isHeading && (st.st_unit || st.st_ref_ranges) && (
+                            <div className="text-[10.5px] font-mono text-slate-500 truncate">
+                              {st.st_unit ? `${st.st_unit} · ` : ""}
+                              {st.st_ref_ranges || ""}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Sequence Selector (Auto-Swaps!) + Up/Down */}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <label className="text-[10.5px] font-semibold text-slate-500">
+                          Pos:
+                        </label>
+                        <select
+                          value={idx + 1}
+                          onChange={(e) =>
+                            handleSequenceSwap(idx, parseInt(e.target.value, 10))
+                          }
+                          className="rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-xs font-bold text-teal-900 outline-none focus:border-teal-600 cursor-pointer"
+                        >
+                          {sequenceModal.items.map((_, posIdx) => (
+                            <option key={posIdx + 1} value={posIdx + 1}>
+                              #{posIdx + 1}
+                            </option>
+                          ))}
+                        </select>
+
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => handleSequenceSwap(idx, idx)}
+                          title="Swap up"
+                          className="rounded-lg border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
+                        >
+                          <ArrowUp size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === sequenceModal.items.length - 1}
+                          onClick={() => handleSequenceSwap(idx, idx + 2)}
+                          title="Swap down"
+                          className="rounded-lg border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
+                        >
+                          <ArrowDown size={12} />
+                        </button>
+                        {isHeading && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveItemInModal(idx)}
+                            title="Remove heading"
+                            className="rounded-lg p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="flex items-center justify-between border-t border-slate-200 px-5 py-3 bg-white">
+              <span className="text-[11px] text-slate-500">
+                Sequence will be saved cleanly as <strong>1 – {sequenceModal.items.length}</strong>.
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSequenceModal((p) => ({ ...p, isOpen: false }))}
+                  className="rounded-lg border border-slate-300 px-4 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={sequenceModal.isSaving || sequenceModal.items.length === 0}
+                  onClick={handleSaveSequenceModal}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-teal-700 disabled:opacity-50 cursor-pointer"
+                >
+                  <Save size={13} />
+                  <span>{sequenceModal.isSaving ? "Saving..." : "Save Sequence"}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Delete Confirmation Modal */}
       {deleteCandidate && (

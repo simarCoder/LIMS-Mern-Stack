@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useMemo } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import {
   RefreshCw,
   Save,
@@ -10,20 +10,31 @@ import {
   ArrowLeft,
   Check,
   AlertCircle,
-  FileText,
-  User,
   Stethoscope,
-  ChevronRight,
 } from "lucide-react";
 import {
-  fetchDiagnosisOrders,
+  fetchDiagnosisOrdersPaginated,
   fetchDiagnosisOrder,
+  fetchDiagnosisByPatient,
   updateDiagnosisOrderResults,
   verifyDiagnosisOrder,
   syncDiagnosisOrderCatalogue,
 } from "../services/api";
+import {
+  BATCH_LIMIT,
+  buildBatchKey,
+  getCachedPageFromBatch,
+  getSavedViewState,
+  getTodayRange,
+  invalidateDomainCache,
+  saveViewState,
+  setCachedBatch,
+} from "../utils/limsCache";
 import PrintDiagnosticReport from "./diagnosis/PrintDiagnosticReport";
-import DateFilterBar, { isDateWithinRange } from "./common/DateFilterBar";
+import DateFilterBar from "./common/DateFilterBar";
+import PaginationBar from "./common/PaginationBar";
+import { useFeedback } from "../hooks/useFeedback";
+import FeedbackBanner from "./common/FeedbackBanner";
 
 const inputClass =
   "w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs sm:text-sm text-slate-900 outline-none transition focus:border-teal-600 focus:ring-1 focus:ring-teal-600 font-mono";
@@ -62,54 +73,193 @@ function evaluateAbnormal(val, refRange) {
 }
 
 export default function Diagnosis({ route, navigateTo, user }) {
+  const urlSearchParam =
+    typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search).get("search") || ""
+      : "";
+  const initialView = getSavedViewState("diagnosis", {
+    dateRange: getTodayRange(),
+    search: "",
+    activeTab: "all",
+    page: 1,
+  });
+
   const [orders, setOrders] = useState([]);
   const [activeOrder, setActiveOrder] = useState(null);
-  const [activeTab, setActiveTab] = useState("all"); // 'all', 'pending', 'in_progress', 'verified'
-  const [query, setQuery] = useState("");
-  const [dateRange, setDateRange] = useState({ type: "all", fromDate: null, toDate: null });
+  const [activeTab, setActiveTab] = useState(urlSearchParam ? "all" : initialView.activeTab || "all");
+  const [query, setQuery] = useState(urlSearchParam || initialView.search || "");
+  const [dateRange, setDateRange] = useState(
+    urlSearchParam ? { type: "all", fromDate: null, toDate: null } : initialView.dateRange || getTodayRange()
+  );
+  const [page, setPage] = useState(urlSearchParam ? 1 : initialView.page || 1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [bufferedCount, setBufferedCount] = useState(0);
+  const [counts, setCounts] = useState({ all: 0, pending: 0, in_progress: 0, verified: 0 });
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [feedback, setFeedback] = useState({ type: "", message: "" });
-  const [viewMode, setViewMode] = useState("entry"); // 'entry' or 'report'
+  const { feedback, setFeedback, clearFeedback } = useFeedback();
+  const [viewMode, setViewMode] = useState("entry");
+  const searchDebounceRef = useRef(null);
+  const resultInputRefs = useRef([]);
+  const remarksRef = useRef(null);
 
-  // Load orders list
-  const loadOrders = useCallback(async () => {
-    setLoading(true);
-    setFeedback({ type: "", message: "" });
-    try {
-      const data = await fetchDiagnosisOrders();
-      setOrders(Array.isArray(data) ? data : []);
-    } catch (err) {
-      setFeedback({ type: "error", message: err.message || "Failed to load diagnostic orders." });
-    } finally {
-      setLoading(false);
-    }
+  useEffect(() => {
+    saveViewState("diagnosis", { dateRange, search: query, activeTab, page });
+  }, [dateRange, query, activeTab, page]);
+
+  // Paginated + cached orders loader (50/page, 100/backend batch)
+  const loadOrders = useCallback(
+    async ({
+      searchQuery = query,
+      status = activeTab,
+      range = dateRange,
+      targetPage = page,
+      forceRefresh = false,
+    } = {}) => {
+      const filterParts = {
+        q: (searchQuery || "").trim(),
+        status: status || "all",
+        type: range?.type || "today",
+        from: range?.fromDate || "",
+        to: range?.toDate || "",
+      };
+
+      if (!forceRefresh) {
+        const cached = getCachedPageFromBatch("diagnosis", filterParts, targetPage);
+        if (cached) {
+          setOrders(cached.items);
+          setTotalCount(cached.total);
+          setBufferedCount(cached.bufferedCount);
+          if (cached.counts) setCounts(cached.counts);
+          setLoading(false);
+          return;
+        }
+      } else {
+        invalidateDomainCache("diagnosis");
+      }
+
+      setLoading(true);
+      setFeedback({ type: "", message: "" });
+      try {
+        const { backendPage } = buildBatchKey("diagnosis", filterParts, targetPage);
+        const res = await fetchDiagnosisOrdersPaginated({
+          search: filterParts.q,
+          status: filterParts.status,
+          dateRange: range,
+          page: backendPage,
+          limit: BATCH_LIMIT,
+        });
+        setCachedBatch("diagnosis", filterParts, targetPage, res);
+        const slice = getCachedPageFromBatch("diagnosis", filterParts, targetPage);
+        if (slice) {
+          setOrders(slice.items);
+          setTotalCount(slice.total);
+          setBufferedCount(slice.bufferedCount);
+          if (slice.counts) setCounts(slice.counts);
+        } else {
+          setOrders(Array.isArray(res?.items) ? res.items : []);
+          setTotalCount(Number(res?.total || 0));
+          setBufferedCount(Array.isArray(res?.items) ? res.items.length : 0);
+          if (res?.counts) setCounts(res.counts);
+        }
+      } catch (err) {
+        setFeedback({ type: "error", message: err.message || "Failed to load diagnostic orders." });
+      } finally {
+        setLoading(false);
+      }
+    },
+    [query, activeTab, dateRange, page]
+  );
+
+  useEffect(() => {
+    void loadOrders({
+      searchQuery: query,
+      status: activeTab,
+      range: dateRange,
+      targetPage: page,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    void loadOrders();
-  }, [loadOrders]);
-
-  // Synchronize route with active order (e.g. /diagnosis/:id or /diagnosis/:id/report)
-  useEffect(() => {
-    if (route?.page === "Diagnosis" && route.id) {
-      setLoading(true);
-      fetchDiagnosisOrder(route.id)
-        .then((orderData) => {
-          setActiveOrder(orderData);
-          setViewMode(route.sub === "report" ? "report" : "entry");
-        })
-        .catch((err) => {
-          setFeedback({ type: "error", message: err.message || "Failed to load selected diagnostic order." });
-        })
-        .finally(() => setLoading(false));
-    } else if (route?.page === "Diagnosis" && !route.id) {
-      setActiveOrder(null);
-      setViewMode("entry");
+  function handleSearchChange(val) {
+    setQuery(val);
+    setPage(1);
+    if (searchDebounceRef.current) {
+      clearTimeout(searchDebounceRef.current);
     }
-  }, [route?.page, route?.id, route?.sub]);
+    searchDebounceRef.current = setTimeout(() => {
+      void loadOrders({ searchQuery: val, status: activeTab, range: dateRange, targetPage: 1 });
+    }, 250);
+  }
+
+  function handleTabChange(nextTab) {
+    setActiveTab(nextTab);
+    setPage(1);
+    void loadOrders({ searchQuery: query, status: nextTab, range: dateRange, targetPage: 1 });
+  }
+
+  function handleDateRangeChange(nextRange) {
+    setDateRange(nextRange);
+    setPage(1);
+    void loadOrders({ searchQuery: query, status: activeTab, range: nextRange, targetPage: 1 });
+  }
+
+  function handlePageChange(nextPage) {
+    setPage(nextPage);
+    void loadOrders({ searchQuery: query, status: activeTab, range: dateRange, targetPage: nextPage });
+  }
+
+  // Synchronize route with active order (e.g. /diagnosis/:id, /diagnosis/:id/report, or /diagnosis/patient/:patientId)
+  useEffect(() => {
+    if (route?.page === "Diagnosis") {
+      if (route.id) {
+        setLoading(true);
+        fetchDiagnosisOrder(route.id)
+          .then((orderData) => {
+            setActiveOrder(orderData);
+            setViewMode(route.sub === "report" ? "report" : "entry");
+          })
+          .catch((err) => {
+            setFeedback({
+              type: "error",
+              message: err.message || "Failed to load selected diagnostic order.",
+            });
+          })
+          .finally(() => setLoading(false));
+      } else if (route.patientId || (route.sub === "patient" && route.patientId)) {
+        const targetPatientId = route.patientId;
+        setLoading(true);
+        fetchDiagnosisByPatient(targetPatientId)
+          .then((orderData) => {
+            setActiveOrder(orderData);
+            setViewMode(route.sub === "report" ? "report" : "entry");
+          })
+          .catch((err) => {
+            setFeedback({
+              type: "error",
+              message: err.message || "No diagnostic order found for this patient.",
+            });
+            setActiveOrder(null);
+          })
+          .finally(() => setLoading(false));
+      } else if (!route.id && !route.patientId) {
+        setActiveOrder(null);
+        setViewMode("entry");
+      }
+    }
+  }, [route?.page, route?.id, route?.sub, route?.patientId]);
+
+  // Synchronize search query from route.query.search if present
+  useEffect(() => {
+    const q = route?.query?.search ?? "";
+    if (q && q !== query) {
+      setQuery(q);
+      setPage(1);
+      void loadOrders({ searchQuery: q, status: "all", range: { type: "all" }, targetPage: 1 });
+    }
+  }, [route?.query?.search]);
 
   // Select an order to work on
   function selectOrder(order, mode = "entry") {
@@ -182,6 +332,7 @@ export default function Diagnosis({ route, navigateTo, user }) {
         doctor_remarks: activeOrder.doctor_remarks || "",
       });
       const updatedOrder = res.order || activeOrder;
+      invalidateDomainCache("diagnosis");
       setActiveOrder(updatedOrder);
       setOrders((prev) => prev.map((o) => (o.id === updatedOrder.id ? updatedOrder : o)));
       setFeedback({ type: "success", message: "Diagnostic results and reference ranges saved." });
@@ -200,6 +351,7 @@ export default function Diagnosis({ route, navigateTo, user }) {
     try {
       const res = await syncDiagnosisOrderCatalogue(activeOrder.id);
       const updatedOrder = res.order || activeOrder;
+      invalidateDomainCache("diagnosis");
       setActiveOrder(updatedOrder);
       setOrders((prev) => prev.map((o) => (o.id === updatedOrder.id ? updatedOrder : o)));
       setFeedback({
@@ -224,6 +376,7 @@ export default function Diagnosis({ route, navigateTo, user }) {
     try {
       const res = await verifyDiagnosisOrder(activeOrder.id);
       const updatedOrder = res.order || activeOrder;
+      invalidateDomainCache("diagnosis");
       setActiveOrder(updatedOrder);
       setOrders((prev) => prev.map((o) => (o.id === updatedOrder.id ? updatedOrder : o)));
       setFeedback({ type: "success", message: "Report verified and signed." });
@@ -234,49 +387,19 @@ export default function Diagnosis({ route, navigateTo, user }) {
     }
   }
 
-  // Filtered orders list for the queue
-  const filteredOrders = useMemo(() => {
-    return orders.filter((order) => {
-      // 1. Status Filter
-      if (activeTab === "pending" && order.order_status !== "Pending") return false;
-      if (activeTab === "in_progress" && order.order_status !== "In Progress") return false;
-      if (activeTab === "verified" && order.order_status !== "Verified") return false;
-
-      // 2. Date Range Filter
-      if (!isDateWithinRange(order.created_at, dateRange)) return false;
-
-      // 3. Search Query
-      if (query.trim()) {
-        const q = query.toLowerCase().trim();
-        const patientName = (order.patient?.patient_name || "").toLowerCase();
-        const patientId = (order.patient?.patientId || "").toLowerCase();
-        const orderNo = (order.order_no || "").toLowerCase();
-        const testNames = (order.items || []).map((it) => it.ht_name.toLowerCase()).join(" ");
-        if (!patientName.includes(q) && !patientId.includes(q) && !orderNo.includes(q) && !testNames.includes(q)) {
-          return false;
-        }
-      }
-      return true;
-    });
-  }, [orders, activeTab, query, dateRange]);
-
-  // Status counts
-  const counts = useMemo(() => {
-    return {
-      all: orders.length,
-      pending: orders.filter((o) => o.order_status === "Pending").length,
-      in_progress: orders.filter((o) => o.order_status === "In Progress").length,
-      verified: orders.filter((o) => o.order_status === "Verified").length,
-    };
-  }, [orders]);
-
   // Render Printable Report View
   if (activeOrder && viewMode === "report") {
     return (
       <PrintDiagnosticReport
         order={activeOrder}
-        onBack={() => setViewMode("entry")}
+        onBack={() => {
+          setViewMode("entry");
+          if (activeOrder?.id) {
+            navigateTo?.(`/diagnosis/${activeOrder.id}`);
+          }
+        }}
         onOpenDesigner={() => navigateTo?.("/settings")}
+        onOpenCollection={() => navigateTo?.("/collection")}
       />
     );
   }
@@ -286,6 +409,35 @@ export default function Diagnosis({ route, navigateTo, user }) {
     const patient = activeOrder.patient || {};
     const items = activeOrder.items || [];
     const isVerified = activeOrder.order_status === "Verified";
+    const dueAmount = Number(activeOrder.due_amount || 0);
+    const role = (user?.role || "user").toLowerCase();
+    const canVerify = role === "admin" || role === "developer";
+
+    // Build flat ordered index for fillable (non-Heading) result inputs so Enter/Tab jumps cleanly
+    const fillableKeys = [];
+    for (const it of items) {
+      for (const st of it.sub_tests || []) {
+        if ((st.st_type || "").toLowerCase() !== "heading") {
+          fillableKeys.push(`${it.id}_${st.id}`);
+        }
+      }
+    }
+    const fillableIndexMap = new Map(fillableKeys.map((k, idx) => [k, idx]));
+
+    function handleResultKeyDown(e, flatIdx) {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      const targetIdx = e.shiftKey ? flatIdx - 1 : flatIdx + 1;
+      if (targetIdx >= 0 && targetIdx < fillableKeys.length) {
+        const nextEl = resultInputRefs.current[targetIdx];
+        if (nextEl) {
+          nextEl.focus();
+          nextEl.select?.();
+        }
+      } else if (!e.shiftKey && remarksRef.current) {
+        remarksRef.current.focus();
+      }
+    }
 
     return (
       <div className="w-full max-w-[1600px] space-y-4">
@@ -294,10 +446,20 @@ export default function Diagnosis({ route, navigateTo, user }) {
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={closeActiveOrder}
+              onClick={() => navigateTo?.("/patients")}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+              title="Return to Patient Directory"
             >
               <ArrowLeft size={14} />
+              <span>Patients</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={closeActiveOrder}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+              title="View all diagnostic orders queue"
+            >
               <span>Orders Queue</span>
             </button>
 
@@ -344,15 +506,30 @@ export default function Diagnosis({ route, navigateTo, user }) {
             <button
               type="button"
               onClick={handleVerifyReport}
-              disabled={isVerifying}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold transition shadow-xs cursor-pointer ${
-                isVerified
-                  ? "border border-emerald-300 bg-emerald-50 text-emerald-800"
-                  : "bg-emerald-600 text-white hover:bg-emerald-700"
+              disabled={isVerifying || !canVerify}
+              title={
+                !canVerify
+                  ? "Only Admin or Pathologist/Developer roles can verify & sign reports"
+                  : "Verify and sign off report"
+              }
+              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold transition shadow-xs ${
+                !canVerify
+                  ? "border border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed"
+                  : isVerified
+                  ? "border border-emerald-300 bg-emerald-50 text-emerald-800 cursor-pointer"
+                  : "bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer"
               }`}
             >
               <CheckCircle2 size={14} />
-              <span>{isVerified ? "Verified" : isVerifying ? "Verifying..." : "Verify & Sign"}</span>
+              <span>
+                {!canVerify
+                  ? "Admin Sign-Off Only"
+                  : isVerified
+                  ? "Verified"
+                  : isVerifying
+                  ? "Verifying..."
+                  : "Verify & Sign"}
+              </span>
             </button>
 
             <button
@@ -366,33 +543,27 @@ export default function Diagnosis({ route, navigateTo, user }) {
           </div>
         </div>
 
-        {/* Global Feedback Banner */}
-        {feedback.message && (
-          <div
-            role={feedback.type === "error" ? "alert" : "status"}
-            className={`flex items-center justify-between rounded-lg border px-3.5 py-2.5 text-xs font-semibold ${
-              feedback.type === "error"
-                ? "border-rose-200 bg-rose-50 text-rose-800"
-                : "border-emerald-200 bg-emerald-50 text-emerald-800"
-            }`}
-          >
+        {/* Balance Due Gate Banner */}
+        {dueAmount > 0.009 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs text-amber-950">
             <div className="flex items-center gap-2">
-              {feedback.type === "error" ? (
-                <AlertCircle size={15} className="shrink-0 text-rose-600" />
-              ) : (
-                <CheckCircle2 size={15} className="shrink-0 text-emerald-600" />
-              )}
-              <span>{feedback.message}</span>
+              <AlertCircle size={15} className="shrink-0 text-amber-600" />
+              <span>
+                <strong>Balance Due:</strong> ₹{dueAmount.toFixed(2)} pending payment on {activeOrder.order_no}. Confirm settlement before releasing the printed report.
+              </span>
             </div>
             <button
               type="button"
-              onClick={() => setFeedback({ type: "", message: "" })}
-              className="text-xs font-bold opacity-60 hover:opacity-100 cursor-pointer"
+              onClick={() => navigateTo?.("/collection")}
+              className="rounded-lg bg-amber-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-amber-700 cursor-pointer"
             >
-              Dismiss
+              Settle Due in Collections
             </button>
           </div>
         )}
+
+        {/* Global Feedback Banner */}
+        <FeedbackBanner feedback={feedback} onDismiss={clearFeedback} compact />
 
         {/* Investigation Test Panels */}
         <div className="space-y-4">
@@ -429,7 +600,25 @@ export default function Diagnosis({ route, navigateTo, user }) {
                   </div>
 
                   {item.sub_tests.map((st) => {
+                    const isHeading = (st.st_type || "").toLowerCase() === "heading";
+                    if (isHeading) {
+                      return (
+                        <div
+                          key={st.id}
+                          className="bg-indigo-50/50 px-4 py-2 border-y border-indigo-100 flex items-center justify-between"
+                        >
+                          <span className="text-xs font-bold uppercase tracking-wider text-indigo-900">
+                            {st.st_name}
+                          </span>
+                          <span className="text-[10px] font-semibold text-indigo-500 uppercase">
+                            Section Heading
+                          </span>
+                        </div>
+                      );
+                    }
+
                     const abnormal = evaluateAbnormal(st.result_value, st.st_ref_ranges);
+                    const flatIdx = fillableIndexMap.get(`${item.id}_${st.id}`) ?? 0;
 
                     return (
                       <div
@@ -444,44 +633,50 @@ export default function Diagnosis({ route, navigateTo, user }) {
                           )}
                         </div>
 
-                        {/* Result Value Input */}
+                        {/* Result Value Input (Enter / Tab jumps directly to next Result Value) */}
                         <div className="col-span-2">
                           <input
+                            ref={(el) => {
+                              resultInputRefs.current[flatIdx] = el;
+                            }}
                             type="text"
                             value={st.result_value || ""}
                             onChange={(e) =>
                               handleParameterChange(item.id, st.id, "result_value", e.target.value)
                             }
+                            onKeyDown={(e) => handleResultKeyDown(e, flatIdx)}
                             placeholder={st.st_default_value || "Enter value"}
                             className={inputClass}
                           />
                         </div>
 
-                        {/* Reference Range (Editable) */}
+                        {/* Reference Range (tabIndex=-1 so Tab skips straight to next Result Value) */}
                         <div className="col-span-2">
                           <input
                             type="text"
+                            tabIndex={-1}
                             value={st.st_ref_ranges || ""}
                             onChange={(e) =>
                               handleParameterChange(item.id, st.id, "st_ref_ranges", e.target.value)
                             }
                             placeholder="Ref. range"
                             className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-mono text-slate-700 outline-none transition focus:border-teal-600 focus:ring-1 focus:ring-teal-600 hover:border-slate-300"
-                            title="Reference range (editable for this patient)"
+                            title="Reference range (click to edit)"
                           />
                         </div>
 
-                        {/* Unit (Editable) */}
+                        {/* Unit (tabIndex=-1) */}
                         <div className="col-span-1 text-center">
                           <input
                             type="text"
+                            tabIndex={-1}
                             value={st.st_unit || ""}
                             onChange={(e) =>
                               handleParameterChange(item.id, st.id, "st_unit", e.target.value)
                             }
                             placeholder="Unit"
                             className="w-full text-center rounded-lg border border-slate-200 bg-white px-1 py-1.5 text-xs font-mono text-slate-700 outline-none transition focus:border-teal-600 focus:ring-1 focus:ring-teal-600 hover:border-slate-300"
-                            title="Unit (editable for this patient)"
+                            title="Unit (click to edit)"
                           />
                         </div>
 
@@ -496,10 +691,11 @@ export default function Diagnosis({ route, navigateTo, user }) {
                           )}
                         </div>
 
-                        {/* Notes */}
+                        {/* Notes (tabIndex=-1) */}
                         <div className="col-span-2">
                           <input
                             type="text"
+                            tabIndex={-1}
                             value={st.result_notes || ""}
                             onChange={(e) =>
                               handleParameterChange(item.id, st.id, "result_notes", e.target.value)
@@ -509,9 +705,10 @@ export default function Diagnosis({ route, navigateTo, user }) {
                           />
                         </div>
 
-                        {/* Status */}
+                        {/* Status (tabIndex=-1) */}
                         <div className="col-span-1 text-right">
                           <select
+                            tabIndex={-1}
                             value={st.result_status || "Pending"}
                             onChange={(e) =>
                               handleParameterChange(item.id, st.id, "result_status", e.target.value)
@@ -541,6 +738,7 @@ export default function Diagnosis({ route, navigateTo, user }) {
               Pathologist Interpretation & Remarks
             </label>
             <textarea
+              ref={remarksRef}
               rows={3}
               value={activeOrder.doctor_remarks || ""}
               onChange={(e) => handleRemarksChange(e.target.value)}
@@ -567,7 +765,15 @@ export default function Diagnosis({ route, navigateTo, user }) {
 
         <button
           type="button"
-          onClick={() => void loadOrders()}
+          onClick={() =>
+            void loadOrders({
+              searchQuery: query,
+              status: activeTab,
+              range: dateRange,
+              targetPage: page,
+              forceRefresh: true,
+            })
+          }
           disabled={loading}
           className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer self-start sm:self-auto"
         >
@@ -577,32 +783,7 @@ export default function Diagnosis({ route, navigateTo, user }) {
       </div>
 
       {/* Global Feedback Banner */}
-      {feedback.message && (
-        <div
-          role={feedback.type === "error" ? "alert" : "status"}
-          className={`flex items-center justify-between rounded-lg border px-3.5 py-2 text-xs font-semibold ${
-            feedback.type === "error"
-              ? "border-rose-200 bg-rose-50 text-rose-800"
-              : "border-emerald-200 bg-emerald-50 text-emerald-800"
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {feedback.type === "error" ? (
-              <AlertCircle size={15} className="shrink-0 text-rose-600" />
-            ) : (
-              <CheckCircle2 size={15} className="shrink-0 text-emerald-600" />
-            )}
-            <span>{feedback.message}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setFeedback({ type: "", message: "" })}
-            className="text-xs font-bold opacity-60 hover:opacity-100 cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
+      <FeedbackBanner feedback={feedback} onDismiss={clearFeedback} compact />
 
       {/* Controls & Filter Tabs */}
       <div className="space-y-2.5 bg-white p-3 rounded-xl border border-slate-200 shadow-2xs">
@@ -619,7 +800,7 @@ export default function Diagnosis({ route, navigateTo, user }) {
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => handleTabChange(tab.id)}
                 className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-bold transition cursor-pointer shrink-0 ${
                   activeTab === tab.id
                     ? "bg-teal-600 text-white shadow-xs"
@@ -645,7 +826,7 @@ export default function Diagnosis({ route, navigateTo, user }) {
               type="text"
               placeholder="Search patient, ID, or order..."
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => handleSearchChange(e.target.value)}
               className="h-9 w-full rounded-lg border border-slate-300 bg-white pl-8 pr-3 text-xs text-slate-900 outline-none focus:border-teal-600"
             />
           </div>
@@ -655,8 +836,8 @@ export default function Diagnosis({ route, navigateTo, user }) {
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
           <DateFilterBar
             range={dateRange}
-            onRangeChange={setDateRange}
-            totalCount={filteredOrders.length}
+            onRangeChange={handleDateRangeChange}
+            totalCount={totalCount}
           />
 
           <span className="text-[11px] text-slate-400 font-mono hidden sm:inline">
@@ -716,7 +897,7 @@ export default function Diagnosis({ route, navigateTo, user }) {
             <span>Fetching diagnostic queue...</span>
           </div>
         </div>
-      ) : filteredOrders.length > 0 ? (
+      ) : orders.length > 0 ? (
         <div className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600">
@@ -730,7 +911,7 @@ export default function Diagnosis({ route, navigateTo, user }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
-              {filteredOrders.map((order) => {
+              {orders.map((order) => {
                 const patient = order.patient || {};
                 const testsCount = (order.items || []).length;
                 const status = order.order_status || "Pending";
@@ -824,6 +1005,14 @@ export default function Diagnosis({ route, navigateTo, user }) {
               })}
             </tbody>
           </table>
+          <PaginationBar
+            page={page}
+            total={totalCount}
+            currentCount={orders.length}
+            onPageChange={handlePageChange}
+            isLoading={loading}
+            bufferedCount={bufferedCount}
+          />
         </div>
       ) : (
         <div className="rounded-xl border border-slate-200 bg-white p-12 text-center text-xs font-semibold text-slate-400">

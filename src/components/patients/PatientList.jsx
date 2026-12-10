@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState } from "react";
 import {
   Users,
   Search,
@@ -12,10 +12,17 @@ import {
   X,
   Stethoscope,
 } from "lucide-react";
-import DateFilterBar, { isDateWithinRange } from "../common/DateFilterBar";
+import DateFilterBar from "../common/DateFilterBar";
+import PaginationBar from "../common/PaginationBar";
 
 export default function PatientList({
   patients = [],
+  totalCount = 0,
+  page = 1,
+  bufferedCount = 0,
+  onPageChange,
+  dateRange,
+  onDateRangeChange,
   search = "",
   onSearchChange,
   onRefresh,
@@ -27,15 +34,6 @@ export default function PatientList({
   onDiagnosis,
 }) {
   const [deleteCandidate, setDeleteCandidate] = useState(null);
-  const [dateRange, setDateRange] = useState({ type: "all", fromDate: null, toDate: null });
-
-  const filteredPatients = useMemo(() => {
-    return patients.filter((patient) => {
-      const dateVal = patient.patient_created_at || patient.created_at;
-      if (!isDateWithinRange(dateVal, dateRange)) return false;
-      return true;
-    });
-  }, [patients, dateRange]);
 
   return (
     <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -48,7 +46,7 @@ export default function PatientList({
             </span>
             <div>
               <h2 className="text-lg font-bold text-slate-900 sm:text-xl">
-                Patient Directory ({filteredPatients.length})
+                Patient Directory ({totalCount})
               </h2>
             </div>
           </div>
@@ -96,7 +94,7 @@ export default function PatientList({
               type="button"
               onClick={onRefresh}
               disabled={isLoading}
-              title="Refresh patient list"
+              title="Refresh from database"
               className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-slate-300 bg-white text-slate-700 transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50"
             >
               <RefreshCw size={16} className={isLoading ? "animate-spin" : ""} />
@@ -108,8 +106,8 @@ export default function PatientList({
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-3">
           <DateFilterBar
             range={dateRange}
-            onRangeChange={setDateRange}
-            totalCount={filteredPatients.length}
+            onRangeChange={onDateRangeChange}
+            totalCount={totalCount}
           />
         </div>
       </div>
@@ -127,6 +125,7 @@ export default function PatientList({
                 <th className="px-3 py-2">Tests</th>
                 <th className="px-4 py-2">Contact</th>
                 <th className="px-4 py-2 whitespace-nowrap">Sample Status</th>
+                <th className="px-4 py-2 whitespace-nowrap">Balance</th>
                 <th className="px-4 py-2">Registered</th>
                 <th className="px-4 py-2 text-right">Actions</th>
               </tr>
@@ -160,6 +159,10 @@ export default function PatientList({
                     <div className="h-4 w-16 rounded-full bg-slate-200" />
                   </td>
                   <td className="px-4 py-3.5">
+                    <div className="h-4 w-20 rounded bg-slate-200 mb-1" />
+                    <div className="h-3 w-16 rounded bg-slate-100" />
+                  </td>
+                  <td className="px-4 py-3.5">
                     <div className="h-3.5 w-20 rounded bg-slate-100" />
                   </td>
                   <td className="px-4 py-3.5 text-right">
@@ -179,24 +182,26 @@ export default function PatientList({
             <span>Fetching patient records from database...</span>
           </div>
         </div>
-      ) : filteredPatients.length > 0 ? (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-300 bg-slate-200/70 text-xs font-bold uppercase tracking-wider text-slate-700">
-              <tr>
-                <th className="px-2 py-2 whitespace-nowrap">Patient ID</th>
-                <th className="px-3 py-2">Patient Name & Address</th>
-                <th className="px-2 py-2">Age / Gender</th>
-                <th className="px-2 py-2">Relation</th>
-                <th className="px-3 py-2">Tests</th>
-                <th className="px-4 py-2">Contact</th>
-                <th className="px-4 py-2 whitespace-nowrap">Sample Status</th>
-                <th className="px-4 py-2">Registered</th>
-                <th className="px-4 py-2 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-sm">
-              {filteredPatients.map((p) => {
+      ) : patients.length > 0 ? (
+        <>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-slate-300 bg-slate-200/70 text-xs font-bold uppercase tracking-wider text-slate-700">
+                <tr>
+                  <th className="px-2 py-2 whitespace-nowrap">Patient ID</th>
+                  <th className="px-3 py-2">Patient Name & Address</th>
+                  <th className="px-2 py-2">Age / Gender</th>
+                  <th className="px-2 py-2">Relation</th>
+                  <th className="px-3 py-2">Tests</th>
+                  <th className="px-4 py-2">Contact</th>
+                  <th className="px-4 py-2 whitespace-nowrap">Sample Status</th>
+                  <th className="px-4 py-2 whitespace-nowrap">Balance</th>
+                  <th className="px-4 py-2">Registered</th>
+                  <th className="px-4 py-2 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-sm">
+                {patients.map((p) => {
                 const relationLabel = p.patient_relation || p.patient_Relation;
                 const relationName =
                   p.patient_relation_name || p.patient_Relation_Name;
@@ -308,6 +313,70 @@ export default function PatientList({
                       )}
                     </td>
 
+                    {/* Balance & Payment Breakdown */}
+                    <td className="whitespace-nowrap px-4 py-3 text-xs">
+                      {(() => {
+                        const status = p.payment_status || "No Bill";
+                        const totalAmt = Number(p.total_amount || 0);
+                        const paidAmt = Number(p.paid_amount || 0);
+                        const dueAmt = Number(p.due_amount || 0);
+                        const fmt = (n) =>
+                          `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+
+                        if (status === "No Bill" && totalAmt <= 0) {
+                          return <span className="text-[11px] text-slate-400 italic">No Bill</span>;
+                        }
+
+                        const badgeClass =
+                          dueAmt <= 0.009
+                            ? "bg-emerald-50 text-emerald-800 border-emerald-300"
+                            : paidAmt > 0
+                            ? "bg-amber-50 text-amber-800 border-amber-300"
+                            : "bg-rose-50 text-rose-800 border-rose-300";
+
+                        const badgeLabel =
+                          dueAmt <= 0.009
+                            ? "Completed"
+                            : paidAmt > 0
+                            ? "Partial"
+                            : "Due";
+
+                        return (
+                          <div className="space-y-0.5">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={`inline-flex rounded-full border px-2 py-0.5 text-[10.5px] font-bold ${badgeClass}`}
+                              >
+                                {badgeLabel}
+                              </span>
+                              {p.payment_mode && (
+                                <span className="text-[10px] font-semibold text-slate-500">
+                                  {p.payment_mode.includes("Online") || p.payment_mode.includes("UPI")
+                                    ? "Online"
+                                    : p.payment_mode.includes("Card")
+                                    ? "Card"
+                                    : p.payment_mode.includes("Cash")
+                                    ? "Cash"
+                                    : "Credit"}
+                                </span>
+                              )}
+                            </div>
+                            <div className="font-mono text-[11px] text-slate-800">
+                              <span className="font-semibold text-emerald-700">Paid: {fmt(paidAmt)}</span>
+                              {dueAmt > 0.009 && (
+                                <span className="ml-1.5 font-bold text-rose-700">
+                                  · Due: {fmt(dueAmt)}
+                                </span>
+                              )}
+                            </div>
+                            <div className="font-mono text-[10px] text-slate-500">
+                              Total: {fmt(totalAmt)}
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </td>
+
                     {/* Registered Date */}
                     <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-600 font-mono">
                       {p.patient_created_at
@@ -373,9 +442,18 @@ export default function PatientList({
                   </tr>
                 );
               })}
-            </tbody>
-          </table>
-        </div>
+              </tbody>
+            </table>
+          </div>
+          <PaginationBar
+            page={page}
+            total={totalCount}
+            currentCount={patients.length}
+            onPageChange={onPageChange}
+            isLoading={isLoading}
+            bufferedCount={bufferedCount}
+          />
+        </>
       ) : (
         /* Empty State */
         <div className="flex flex-col items-center justify-center py-20 px-6 text-center">

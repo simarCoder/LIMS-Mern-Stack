@@ -20,6 +20,11 @@ def run_tests():
     with app.app_context():
         init_db()
 
+    login_res = client.post("/api/auth/login", json={
+        "lab_code": "LAB01", "username": "admin", "password": "admin123"
+    })
+    assert login_res.status_code == 200, f"Login failed: {login_res.get_json()}"
+
     print("[1] Testing Registration with Sample Collected = True + Head Tests Order...")
     payload_with_tests = {
         "patient": {

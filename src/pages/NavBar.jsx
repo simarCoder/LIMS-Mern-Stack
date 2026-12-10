@@ -14,6 +14,7 @@ import {
   User as UserIcon,
   Shield,
   Code2,
+  UserCheck,
 } from "lucide-react";
 import NavItem from "../components/NavItem.jsx";
 
@@ -24,6 +25,7 @@ const primaryItems = [
   { name: "Tests", path: "/tests", icon: ClipboardList },
   { name: "Diagnosis", path: "/diagnosis", icon: Stethoscope },
   { name: "Collection", path: "/collection", icon: Wallet },
+  { name: "Doctors", path: "/doctors", icon: UserCheck },
 ];
 
 export default function NavBar({
@@ -71,7 +73,7 @@ export default function NavBar({
           setHovered(false);
         }
       }}
-      className={`fixed inset-y-0 left-0 z-50 flex h-screen flex-col overflow-y-auto border-r border-white/10 bg-[#122b49] text-slate-200 transition-[width] duration-200 ease-out ${
+      className={`fixed inset-y-0 left-0 z-50 flex h-screen flex-col overflow-y-auto border-r border-white/10 bg-[#122b49] text-slate-200 transition-[width] duration-200 ease-out print:hidden ${
         isCollapsed ? "w-18" : "w-64 shadow-2xl"
       }`}
     >

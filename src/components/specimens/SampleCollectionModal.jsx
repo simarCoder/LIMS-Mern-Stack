@@ -96,16 +96,16 @@ export default function SampleCollectionModal({
       quantity: 1,
       collected: false,
       status: "Pending",
-      phlebotomist: "Staff Phlebotomist",
+      phlebotomist: "Collection Staff",
       collectionDate: new Date().toISOString().split("T")[0],
       collectionTime: new Date().toLocaleTimeString("en-IN", {
         hour: "2-digit",
         minute: "2-digit",
         hour12: false,
       }),
-      site: def.defaultSite || "Left Arm (Median Cubital)",
-      temperature: def.defaultTemp || "Room Temperature (20-25°C)",
-      assignedTests: ["Manual Add / Additional Tube"],
+      site: def.defaultSite || "Left Arm",
+      temperature: def.defaultTemp || "Room Temp (20-25°C)",
+      assignedTests: ["Added Tube"],
     };
 
     setSpecimens((prev) => [...prev, newSpecimen]);
@@ -148,7 +148,7 @@ export default function SampleCollectionModal({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base sm:text-lg font-bold tracking-tight text-slate-900">
-                  Sample Collection Edit
+                  Sample & Tube Collection
                 </h2>
               </div>
               {patient && (
@@ -200,7 +200,7 @@ export default function SampleCollectionModal({
             >
               <Check size={14} />
               <span>
-                {allCollected ? "Mark All Awaiting" : "Mark All Collected"}
+                {allCollected ? "Mark All Pending" : "Mark All Collected"}
               </span>
             </button>
           </div>
@@ -333,8 +333,8 @@ export default function SampleCollectionModal({
                           />
                           <span className="text-xs font-bold text-slate-800">
                             {isCollected
-                              ? "Sample Collected"
-                              : "Awaiting Collection"}
+                              ? "Collected"
+                              : "Pending Collection"}
                           </span>
                         </div>
 
@@ -361,7 +361,7 @@ export default function SampleCollectionModal({
                         </div>
                       </div>
 
-                      {/* Phlebotomist & Site */}
+                      {/* Collected By & Sample Source */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div>
                           <label
@@ -369,11 +369,11 @@ export default function SampleCollectionModal({
                             className="flex items-center gap-1 text-[10.5px] font-bold text-slate-600 mb-1"
                           >
                             <User size={11} className="text-slate-400" />
-                            <span>Phlebotomist</span>
+                            <span>Collected By</span>
                           </label>
                           <select
                             id={`${baseId}_phleb_${index}`}
-                            value={item.phlebotomist || "Staff Phlebotomist"}
+                            value={item.phlebotomist || "Collection Staff"}
                             onChange={(e) =>
                               updateSpecimen(
                                 index,
@@ -383,15 +383,23 @@ export default function SampleCollectionModal({
                             }
                             className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-teal-600"
                           >
-                            <option value="Staff Phlebotomist">
-                              Staff Phlebotomist
+                            <option value="Collection Staff">
+                              Collection Staff
                             </option>
-                            <option value="Lead Phlebotomist">
-                              Lead Phlebotomist
+                            <option value="Senior Technician">
+                              Senior Technician
                             </option>
-                            <option value="Dr. Lab Incharge">
-                              Dr. Lab Incharge
+                            <option value="Lab In-Charge">
+                              Lab In-Charge
                             </option>
+                            {item.phlebotomist &&
+                              !["Collection Staff", "Senior Technician", "Lab In-Charge"].includes(
+                                item.phlebotomist,
+                              ) && (
+                                <option value={item.phlebotomist}>
+                                  {item.phlebotomist}
+                                </option>
+                              )}
                           </select>
                         </div>
 
@@ -401,7 +409,7 @@ export default function SampleCollectionModal({
                             className="flex items-center gap-1 text-[10.5px] font-bold text-slate-600 mb-1"
                           >
                             <MapPin size={11} className="text-slate-400" />
-                            <span>Collection Site</span>
+                            <span>Sample Taken From</span>
                           </label>
                           <select
                             id={`${baseId}_site_${index}`}
@@ -411,21 +419,25 @@ export default function SampleCollectionModal({
                             }
                             className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-teal-600 truncate"
                           >
-                            <option value="Left Arm (Median Cubital)">
-                              Left Arm (Median Cubital)
+                            <option value="Left Arm">Left Arm</option>
+                            <option value="Right Arm">Right Arm</option>
+                            <option value="Finger Prick">Finger Prick</option>
+                            <option value="Patient Sample Cup">
+                              Patient Sample Cup
                             </option>
-                            <option value="Right Arm (Median Cubital)">
-                              Right Arm (Median Cubital)
+                            <option value="Collection Desk 1">
+                              Collection Desk 1
                             </option>
-                            <option value="Clean Catch Midstream">
-                              Clean Catch Midstream
-                            </option>
-                            <option value="Capillary / Fingerprick">
-                              Capillary / Fingerprick
-                            </option>
-                            <option value="Phlebotomy Desk 1">
-                              Phlebotomy Desk 1
-                            </option>
+                            {item.site &&
+                              ![
+                                "Left Arm",
+                                "Right Arm",
+                                "Finger Prick",
+                                "Patient Sample Cup",
+                                "Collection Desk 1",
+                              ].includes(item.site) && (
+                                <option value={item.site}>{item.site}</option>
+                              )}
                           </select>
                         </div>
                       </div>
@@ -484,7 +496,7 @@ export default function SampleCollectionModal({
                             className="flex items-center gap-1 text-[10.5px] font-bold text-slate-600 mb-1"
                           >
                             <Thermometer size={11} className="text-slate-400" />
-                            <span>Storage Temp</span>
+                            <span>Storage</span>
                           </label>
                           <input
                             id={`${baseId}_temp_${index}`}
@@ -506,7 +518,7 @@ export default function SampleCollectionModal({
                       {/* Assigned Tests Tag */}
                       <div className="pt-0.5">
                         <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                          Prescribed Tests in this Tube:
+                          Tests in this Tube:
                         </span>
                         <div className="flex flex-wrap gap-1">
                           {item.assignedTests &&
@@ -561,7 +573,7 @@ export default function SampleCollectionModal({
               className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-slate-900 transition cursor-pointer"
             >
               <Plus size={14} />
-              <span>Add Specimen Tube</span>
+              <span>Add Tube</span>
             </button>
           </div>
 
@@ -575,7 +587,7 @@ export default function SampleCollectionModal({
             >
               <Check size={15} />
               <span>
-                {isSubmitting ? "Saving..." : "Save & Proceed to Receipt"}
+                {isSubmitting ? "Saving..." : "Save & Print Receipt"}
               </span>
             </button>
 

@@ -3,20 +3,35 @@ import {
   Users,
   UserPlus,
   Pencil,
-  AlertCircle,
-  CheckCircle2,
   ArrowLeft,
 } from "lucide-react";
+import { useFeedback } from "../hooks/useFeedback";
+import FeedbackBanner from "../components/common/FeedbackBanner";
 import {
-  fetchPatients,
+  fetchPatientsPaginated,
+  fetchPatient,
   fetchTestCatalog,
   createPatient,
   updatePatient,
   deletePatient as deletePatientApi,
   registerPatientWithOrder,
   fetchPatientReceipt,
+  fetchDiagnosisByPatient,
   updateOrderSpecimens,
+  fetchDoctors,
 } from "../services/api";
+import {
+  BATCH_LIMIT,
+  buildBatchKey,
+  getCachedPageFromBatch,
+  getCachedTestCatalog,
+  getSavedViewState,
+  getTodayRange,
+  invalidateDomainCache,
+  saveViewState,
+  setCachedBatch,
+  setCachedTestCatalog,
+} from "../utils/limsCache";
 import RegistrationForm from "../components/patients/RegistrationForm";
 import PatientList from "../components/patients/PatientList";
 import PrintReceipt from "../components/patients/PrintReceipt";
@@ -30,13 +45,25 @@ export default function PatientsPage({
   navigateTo,
 }) {
   const activeTab = route.sub === "new" || route.sub === "edit" ? "new" : "list";
-  const [tests, setTests] = useState([]);
+  const initialView = getSavedViewState("patients", {
+    dateRange: getTodayRange(),
+    search: "",
+    page: 1,
+  });
+
+  const [tests, setTests] = useState(() => getCachedTestCatalog() || []);
+  const [doctors, setDoctors] = useState([]);
   const [receipt, setReceipt] = useState(null);
   const [editingOrder, setEditingOrder] = useState(null);
-  const [search, setSearch] = useState("");
+  const [editingPatientRemote, setEditingPatientRemote] = useState(null);
+  const [search, setSearch] = useState(initialView.search || "");
+  const [dateRange, setDateRange] = useState(initialView.dateRange || getTodayRange());
+  const [page, setPage] = useState(initialView.page || 1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [bufferedCount, setBufferedCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [feedback, setFeedback] = useState({ type: "", message: "" });
+  const { feedback, setFeedback, clearFeedback } = useFeedback();
   const [specimenModalState, setSpecimenModalState] = useState({
     isOpen: false,
     patient: null,
@@ -45,19 +72,67 @@ export default function PatientsPage({
   });
   const searchDebounceRef = useRef(null);
 
-  // Derive editing patient from route and patient list
+  // Derive editing patient from current list or direct API fallback
   const editingPatient =
     route.sub === "edit" && route.id
-      ? patients.find((p) => p.id === route.id) || null
+      ? patients.find((p) => p.id === route.id) || editingPatientRemote
       : null;
 
-  // Unified patient data fetching
+  // Persist view filter/page across tab switches & reloads
+  useEffect(() => {
+    saveViewState("patients", { dateRange, search, page });
+  }, [dateRange, search, page]);
+
+  // Unified paginated + cached patient loader (50/page, 100/backend batch)
   const loadPatients = useCallback(
-    async (searchQuery = "") => {
+    async ({
+      searchQuery = search,
+      range = dateRange,
+      targetPage = page,
+      forceRefresh = false,
+    } = {}) => {
+      const filterParts = {
+        q: (searchQuery || "").trim(),
+        type: range?.type || "today",
+        from: range?.fromDate || "",
+        to: range?.toDate || "",
+      };
+
+      if (!forceRefresh) {
+        const cached = getCachedPageFromBatch("patients", filterParts, targetPage);
+        if (cached) {
+          setPatients(cached.items);
+          setTotalCount(cached.total);
+          setBufferedCount(cached.bufferedCount);
+          setIsLoading(false);
+          return;
+        }
+      } else {
+        invalidateDomainCache("patients");
+        invalidateDomainCache("collection");
+        invalidateDomainCache("samples");
+      }
+
       setIsLoading(true);
       try {
-        const data = await fetchPatients(searchQuery);
-        setPatients(Array.isArray(data) ? data : []);
+        const { backendPage } = buildBatchKey("patients", filterParts, targetPage);
+        const res = await fetchPatientsPaginated({
+          q: filterParts.q,
+          dateRange: range,
+          page: backendPage,
+          limit: BATCH_LIMIT,
+        });
+        setCachedBatch("patients", filterParts, targetPage, res);
+        const slice = getCachedPageFromBatch("patients", filterParts, targetPage);
+        if (slice) {
+          setPatients(slice.items);
+          setTotalCount(slice.total);
+          setBufferedCount(slice.bufferedCount);
+        } else {
+          setPatients(Array.isArray(res?.items) ? res.items : []);
+          setTotalCount(Number(res?.total || 0));
+          setBufferedCount(Array.isArray(res?.items) ? res.items.length : 0);
+        }
       } catch (err) {
         setFeedback({
           type: "error",
@@ -67,39 +142,46 @@ export default function PatientsPage({
         setIsLoading(false);
       }
     },
-    [setPatients]
+    [setPatients, search, dateRange, page]
   );
 
-  // Initial load on mount for patients and active test catalog
+  // Initial load on mount: uses cached page if available, only fetches test catalog & doctors cleanly
   useEffect(() => {
-    let active = true;
-    setIsLoading(true);
+    void loadPatients({ searchQuery: search, range: dateRange, targetPage: page });
 
-    Promise.all([fetchPatients(""), fetchTestCatalog(false)])
-      .then(([patientData, testData]) => {
-        if (active) {
-          setPatients(Array.isArray(patientData) ? patientData : []);
-          setTests(Array.isArray(testData) ? testData : []);
+    let active = true;
+    fetchDoctors(false)
+      .then((docList) => {
+        if (active && Array.isArray(docList)) {
+          setDoctors(docList);
+        }
+      })
+      .catch(() => {});
+
+    const cachedTests = getCachedTestCatalog();
+    if (cachedTests && cachedTests.length > 0) {
+      setTests(cachedTests);
+      return () => {
+        active = false;
+      };
+    }
+
+    fetchTestCatalog(false)
+      .then((testData) => {
+        if (active && Array.isArray(testData)) {
+          setTests(testData);
+          setCachedTestCatalog(testData);
         }
       })
       .catch((err) => {
-        if (active) {
-          setFeedback({
-            type: "error",
-            message: err.message || "Failed to load initial records.",
-          });
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setIsLoading(false);
-        }
+        console.warn("Test catalog load deferred:", err.message);
       });
 
     return () => {
       active = false;
     };
-  }, [setPatients]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Synchronize receipt fetching for direct URL linking (e.g. /patients/:id/receipt)
   useEffect(() => {
@@ -126,13 +208,21 @@ export default function PatientsPage({
     };
   }, [route.sub, route.id]);
 
-  // Fetch existing order when entering edit mode so tests & payment options are populated
+  // Fetch existing patient + order when entering edit mode directly
   useEffect(() => {
     if (route.sub !== "edit" || !route.id) {
       setEditingOrder(null);
+      setEditingPatientRemote(null);
       return;
     }
     let active = true;
+    if (!patients.some((p) => p.id === route.id)) {
+      fetchPatient(route.id)
+        .then((pData) => {
+          if (active && pData) setEditingPatientRemote(pData);
+        })
+        .catch(() => {});
+    }
     fetchPatientReceipt(route.id)
       .then((res) => {
         if (active && res?.receipt) {
@@ -146,17 +236,29 @@ export default function PatientsPage({
     return () => {
       active = false;
     };
-  }, [route.sub, route.id]);
+  }, [route.sub, route.id, patients]);
 
-  // Handle Search Input Change with Debounce (no page reloads, smooth typing)
+  // Handle Search Input Change with Debounce -> resets to page 1
   function handleSearchChange(val) {
     setSearch(val);
+    setPage(1);
     if (searchDebounceRef.current) {
       clearTimeout(searchDebounceRef.current);
     }
     searchDebounceRef.current = setTimeout(() => {
-      void loadPatients(val);
+      void loadPatients({ searchQuery: val, range: dateRange, targetPage: 1 });
     }, 250);
+  }
+
+  function handleDateRangeChange(nextRange) {
+    setDateRange(nextRange);
+    setPage(1);
+    void loadPatients({ searchQuery: search, range: nextRange, targetPage: 1 });
+  }
+
+  function handlePageChange(nextPage) {
+    setPage(nextPage);
+    void loadPatients({ searchQuery: search, range: dateRange, targetPage: nextPage });
   }
 
   // Handle New Registration or Update Submit
@@ -169,6 +271,10 @@ export default function PatientsPage({
         // HTTP PUT Update
         const response = await updatePatient(editingPatient.id, payload);
         const updated = response.patient || response;
+        invalidateDomainCache("patients");
+        invalidateDomainCache("collection");
+        invalidateDomainCache("samples");
+        invalidateDomainCache("diagnosis");
         setPatients((prev) =>
           prev.map((p) => (p.id === updated.id ? updated : p))
         );
@@ -216,14 +322,21 @@ export default function PatientsPage({
           payment_status: payload.payment_status || "Paid",
           paid_amount: payload.paid_amount,
           test_rates: payload.test_rates,
+          referring_doctor_id: payload.referring_doctor_id,
+          referring_doctor_name: payload.referring_doctor_name,
         });
 
         const newPatient = response.patient;
         const newOrder = response.order;
+        invalidateDomainCache("patients");
+        invalidateDomainCache("collection");
+        invalidateDomainCache("samples");
+        invalidateDomainCache("diagnosis");
         setPatients((prev) => [
           newPatient,
           ...prev.filter((p) => p.id !== newPatient.id),
         ]);
+        setTotalCount((prev) => prev + 1);
         setReceipt(newOrder);
 
         // Pre-compute tube specimens from prescribed tests
@@ -248,7 +361,11 @@ export default function PatientsPage({
         // HTTP POST Demographic-Only Registration
         const response = await createPatient(payload);
         const newPatient = response.patient || response;
+        invalidateDomainCache("patients");
+        invalidateDomainCache("collection");
+        invalidateDomainCache("samples");
         setPatients((prev) => [newPatient, ...prev]);
+        setTotalCount((prev) => prev + 1);
         const demoSlip = {
           patient: newPatient,
           order_no: newPatient.patientId,
@@ -271,7 +388,7 @@ export default function PatientsPage({
 
         setFeedback({
           type: "success",
-          message: `Patient ${newPatient.patient_name} (${newPatient.patientId}) registered. Verify specimen collection below.`,
+          message: `Patient ${newPatient.patient_name} (${newPatient.patientId}) registered. Confirm sample tubes below.`,
         });
       }
     } catch (err) {
@@ -341,7 +458,10 @@ export default function PatientsPage({
   async function handleDelete(patient) {
     try {
       await deletePatientApi(patient.id);
+      invalidateDomainCache("patients");
+      invalidateDomainCache("diagnosis");
       setPatients((prev) => prev.filter((p) => p.id !== patient.id));
+      setTotalCount((prev) => Math.max(0, prev - 1));
       setFeedback({
         type: "success",
         message: `Patient ${patient.patient_name} archived.`,
@@ -389,6 +509,50 @@ export default function PatientsPage({
       setFeedback({
         type: "error",
         message: err.message || "Failed to load receipt for this patient.",
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  // Directly navigate to the patient's diagnostic results workspace
+  async function handleDiagnosis(patient) {
+    if (!patient) return;
+    try {
+      setIsLoading(true);
+      setFeedback({ type: "", message: "" });
+
+      // 1. If patient record already has the latest_order_id attached:
+      if (patient.latest_order_id) {
+        navigateTo?.(`/diagnosis/${patient.latest_order_id}`);
+        return;
+      }
+
+      // 2. Query patient's diagnostic order from backend
+      try {
+        const orderRes = await fetchDiagnosisByPatient(patient.id);
+        if (orderRes && orderRes.id) {
+          navigateTo?.(`/diagnosis/${orderRes.id}`);
+          return;
+        }
+      } catch {
+        // Fallback to fetchPatientReceipt if needed
+        const receiptRes = await fetchPatientReceipt(patient.id);
+        if (receiptRes?.has_order && receiptRes?.receipt?.id) {
+          navigateTo?.(`/diagnosis/${receiptRes.receipt.id}`);
+          return;
+        }
+      }
+
+      // 3. If patient has no tests prescribed yet
+      setFeedback({
+        type: "error",
+        message: `No laboratory tests prescribed for ${patient.patient_name || "this patient"} yet. Please prescribe tests in the edit form first to enter diagnosis.`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message: err.message || `Could not open diagnosis for ${patient.patient_name}.`,
       });
     } finally {
       setIsLoading(false);
@@ -443,14 +607,17 @@ export default function PatientsPage({
         )}
 
         {/* Sample Collection Modal also accessible when viewing receipt */}
-        <SampleCollectionModal
-          isOpen={specimenModalState.isOpen}
-          initialSpecimens={specimenModalState.initialSpecimens}
-          patient={specimenModalState.patient}
-          order={specimenModalState.order}
-          onSave={handleSaveSpecimens}
-          onClose={handleCloseSpecimenModal}
-        />
+        {specimenModalState.isOpen && (
+          <SampleCollectionModal
+            key={`receipt_${specimenModalState.order?.id || specimenModalState.patient?.id || "specimen"}`}
+            isOpen={specimenModalState.isOpen}
+            initialSpecimens={specimenModalState.initialSpecimens}
+            patient={specimenModalState.patient}
+            order={specimenModalState.order}
+            onSave={handleSaveSpecimens}
+            onClose={handleCloseSpecimenModal}
+          />
+        )}
       </div>
     );
   }
@@ -482,7 +649,7 @@ export default function PatientsPage({
           <Users size={18} />
           <span>Patient Directory</span>
           <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-700 font-mono font-bold">
-            {patients.length}
+            {totalCount}
           </span>
         </button>
 
@@ -507,32 +674,7 @@ export default function PatientsPage({
       </div>
 
       {/* Global Feedback Banner */}
-      {feedback.message && (
-        <div
-          role={feedback.type === "error" ? "alert" : "status"}
-          className={`flex items-center justify-between rounded-lg border px-4 py-3 text-sm font-medium ${
-            feedback.type === "error"
-              ? "border-rose-200 bg-rose-50 text-rose-800"
-              : "border-emerald-200 bg-emerald-50 text-emerald-800"
-          }`}
-        >
-          <div className="flex items-center gap-2.5">
-            {feedback.type === "error" ? (
-              <AlertCircle size={18} className="shrink-0 text-rose-600" />
-            ) : (
-              <CheckCircle2 size={18} className="shrink-0 text-emerald-600" />
-            )}
-            <span>{feedback.message}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setFeedback({ type: "", message: "" })}
-            className="text-xs font-bold opacity-60 hover:opacity-100 cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
+      <FeedbackBanner feedback={feedback} onDismiss={clearFeedback} />
 
       {/* Content depending on Active Sub Tab */}
       {activeTab === "new" ? (
@@ -541,6 +683,7 @@ export default function PatientsPage({
           initialData={editingPatient}
           initialOrder={editingOrder}
           tests={tests}
+          doctors={doctors}
           onSubmit={handlePatientSubmit}
           onCancel={cancelForm}
           isSaving={isSaving}
@@ -548,16 +691,27 @@ export default function PatientsPage({
       ) : (
         <PatientList
           patients={patients}
+          totalCount={totalCount}
+          page={page}
+          bufferedCount={bufferedCount}
+          onPageChange={handlePageChange}
+          dateRange={dateRange}
+          onDateRangeChange={handleDateRangeChange}
           search={search}
           onSearchChange={handleSearchChange}
-          onRefresh={() => void loadPatients(search)}
+          onRefresh={() =>
+            void loadPatients({
+              searchQuery: search,
+              range: dateRange,
+              targetPage: page,
+              forceRefresh: true,
+            })
+          }
           isLoading={isLoading}
           onEdit={startEdit}
           onDelete={handleDelete}
           onViewReceipt={handleViewReceipt}
-          onDiagnosis={(p) => {
-            navigateTo?.(`/diagnosis?search=${encodeURIComponent(p.patientId || p.id)}`);
-          }}
+          onDiagnosis={handleDiagnosis}
           onAddNew={() => {
             navigateTo?.("/patients/new");
           }}
@@ -565,14 +719,17 @@ export default function PatientsPage({
       )}
 
       {/* Sample Collection Edit Modal (Vacutainer Tubes) */}
-      <SampleCollectionModal
-        isOpen={specimenModalState.isOpen}
-        initialSpecimens={specimenModalState.initialSpecimens}
-        patient={specimenModalState.patient}
-        order={specimenModalState.order}
-        onSave={handleSaveSpecimens}
-        onClose={handleCloseSpecimenModal}
-      />
+      {specimenModalState.isOpen && (
+        <SampleCollectionModal
+          key={`patients_${specimenModalState.order?.id || specimenModalState.patient?.id || "specimen"}`}
+          isOpen={specimenModalState.isOpen}
+          initialSpecimens={specimenModalState.initialSpecimens}
+          patient={specimenModalState.patient}
+          order={specimenModalState.order}
+          onSave={handleSaveSpecimens}
+          onClose={handleCloseSpecimenModal}
+        />
+      )}
     </div>
   );
 }

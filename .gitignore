@@ -42,3 +42,5 @@ bin/
 share_lims_public.bat
 start_lims.bat
 update_lims.bat
+
+roadmap.md 

@@ -47,7 +47,15 @@ def test_wrapper_translation():
     wrapper.execute("INSERT INTO labs (lab_code, lab_name) VALUES (?, ?)", ("LAB99", "Test Lab"))
     assert "RETURNING lab_id" in mock_cur.last_sql, "INSERT into labs must append RETURNING lab_id"
 
-    # 4. Test fetchall
+    # 4. Test literal '%' inside LIKE alongside '?' parameters
+    wrapper.execute(
+        "SELECT COUNT(*) FROM lab_orders WHERE created_at >= ? AND LOWER(payment_mode) LIKE '%cash%'",
+        ("2026-11-29",),
+    )
+    assert "LIKE '%%cash%%'" in mock_cur.last_sql, "Literal % must be escaped to %% for psycopg2"
+    assert mock_cur.last_sql.count("%s") == 1, "Only ? placeholders should become %s"
+
+    # 5. Test fetchall
     res = wrapper.fetchall()
     assert len(res) == 2 and res[0]["id"] == 101
 

@@ -17,9 +17,11 @@ from flask import Blueprint, current_app, jsonify, request
 import sqlite3
 
 from database import get_db
+from services.auth_middleware import login_required, role_required
 from services.common import api_error
 from services.tests_service import (
     test_to_dict,
+    tests_to_dicts,
     validate_test_payload,
     replace_catalogue_subtests,
     propagate_catalogue_changes_to_orders,
@@ -33,6 +35,7 @@ bp = Blueprint("tests", __name__)
 # ──────────────────────────────────────────────────────────────
 
 @bp.get("/api/statuses")
+@login_required
 def list_statuses():
     """Return all status options (Active / Inactive) for dropdowns."""
     rows = get_db().execute(
@@ -49,6 +52,7 @@ def list_statuses():
 # ──────────────────────────────────────────────────────────────
 
 @bp.get("/api/tests")
+@login_required
 def list_tests():
     """List all head tests with their sub-tests.
 
@@ -71,7 +75,7 @@ def list_tests():
     query += " ORDER BY lower(ht.ht_name), ht.head_test_id"
 
     rows = connection.execute(query).fetchall()
-    return jsonify([test_to_dict(connection, row) for row in rows])
+    return jsonify(tests_to_dicts(connection, rows))
 
 
 # ──────────────────────────────────────────────────────────────
@@ -79,6 +83,7 @@ def list_tests():
 # ──────────────────────────────────────────────────────────────
 
 @bp.get("/api/tests/<int:test_id>")
+@login_required
 def get_test_by_id(test_id):
     """Get a single test with all its sub-tests.
 
@@ -102,6 +107,7 @@ def get_test_by_id(test_id):
 # ──────────────────────────────────────────────────────────────
 
 @bp.post("/api/tests")
+@role_required(["admin", "developer"])
 def create_test():
     """Create a new head test with optional sub-tests.
 
@@ -172,6 +178,7 @@ def create_test():
 # ──────────────────────────────────────────────────────────────
 
 @bp.put("/api/tests/<int:test_id>")
+@role_required(["admin", "developer"])
 def update_test(test_id):
     """Update an existing head test and replace its sub-tests.
 
@@ -252,6 +259,7 @@ def update_test(test_id):
 # ──────────────────────────────────────────────────────────────
 
 @bp.delete("/api/tests/<int:test_id>")
+@role_required(["admin", "developer"])
 def delete_test(test_id):
     """Permanently delete a head test and its catalogue sub-tests.
 
@@ -289,3 +297,49 @@ def delete_test(test_id):
         connection.rollback()
         current_app.logger.exception("Test deletion failed")
         return api_error("Could not delete test.", 500)
+
+
+@bp.put("/api/tests/<int:test_id>/sequence")
+@role_required(["admin", "developer"])
+def update_test_sequence(test_id):
+    """Persist clean 1..N sub-test sequence and optional headings without editing full test."""
+    connection = get_db()
+    existing = connection.execute(
+        "SELECT * FROM head_tests WHERE head_test_id = ?", (test_id,)
+    ).fetchone()
+    if existing is None:
+        return api_error("Test not found.", 404)
+
+    data = request.get_json(silent=True) or {}
+    sub_tests = data.get("sub_tests")
+    if not isinstance(sub_tests, list) or len(sub_tests) == 0:
+        return api_error("sub_tests list is required.", 400)
+
+    for item in sub_tests:
+        if not isinstance(item, dict) or not str(item.get("st_name") or "").strip():
+            return api_error("Every parameter or heading must have a name.", 400)
+
+    try:
+        ht_code = existing["ht_code"]
+        normalized = []
+        for idx, item in enumerate(sub_tests, start=1):
+            normalized.append({**item, "st_print_seq": idx})
+
+        replace_catalogue_subtests(connection, ht_code, normalized)
+        propagate_catalogue_changes_to_orders(connection, test_id, ht_code)
+        connection.commit()
+
+        updated = connection.execute(
+            "SELECT * FROM head_tests WHERE head_test_id = ?", (test_id,)
+        ).fetchone()
+        return jsonify({
+            "message": "Sub-test sequence (1..N) saved and synchronized.",
+            "test": test_to_dict(connection, updated),
+        }), 200
+    except ValueError as exc:
+        connection.rollback()
+        return api_error(str(exc), 400)
+    except sqlite3.Error:
+        connection.rollback()
+        current_app.logger.exception("Sequence update failed")
+        return api_error("Could not update test sequence.", 500)

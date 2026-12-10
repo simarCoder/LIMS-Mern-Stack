@@ -11,6 +11,11 @@ app = create_app()
 client = app.test_client()
 
 def test_reference_range_propagation_and_editing():
+    login_res = client.post("/api/auth/login", json={
+        "lab_code": "LAB01", "username": "admin", "password": "admin123"
+    })
+    assert login_res.status_code == 200, f"Login failed: {login_res.get_json()}"
+
     with app.app_context():
         db = get_db()
         # Find CBC test

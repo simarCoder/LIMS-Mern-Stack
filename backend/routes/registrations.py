@@ -1,6 +1,7 @@
 from flask import Blueprint, current_app, jsonify, request
 import sqlite3
 from database import get_db
+from services.auth_middleware import login_required
 from services.common import api_error
 from services.patients_service import validate_patient_payload, insert_patient, get_patient
 from services.orders_service import create_order_for_patient
@@ -9,6 +10,7 @@ bp = Blueprint("registrations", __name__)
 
 
 @bp.post("/api/registrations")
+@login_required
 def create_registration():
     connection = get_db()
     data = request.get_json(silent=True)
@@ -26,6 +28,8 @@ def create_registration():
         payment_status = data.get("payment_status", "Paid")
         paid_amount = data.get("paid_amount")
         test_rates = data.get("test_rates")
+        referring_doctor_id = data.get("referring_doctor_id")
+        referring_doctor_name = data.get("referring_doctor_name")
         order_dict = create_order_for_patient(
             connection, patient_row, data.get("head_test_ids"), data.get("discount", 0),
             sample_collected=sample_collected,
@@ -33,6 +37,8 @@ def create_registration():
             payment_status=payment_status,
             paid_amount=paid_amount,
             test_rates=test_rates,
+            referring_doctor_id=referring_doctor_id,
+            referring_doctor_name=referring_doctor_name,
         )
         connection.commit()
         return jsonify({
