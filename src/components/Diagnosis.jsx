@@ -29,6 +29,9 @@ import {
   invalidateDomainCache,
   saveViewState,
   setCachedBatch,
+  getCachedOrderResults,
+  setCachedOrderResults,
+  invalidateOrderResultsCache,
 } from "../utils/limsCache";
 import PrintDiagnosticReport from "./diagnosis/PrintDiagnosticReport";
 import DateFilterBar from "./common/DateFilterBar";
@@ -215,17 +218,26 @@ export default function Diagnosis({ route, navigateTo, user }) {
   useEffect(() => {
     if (route?.page === "Diagnosis") {
       if (route.id) {
-        setLoading(true);
+        const cachedOrder = getCachedOrderResults(route.id);
+        if (cachedOrder) {
+          setActiveOrder(cachedOrder);
+          setViewMode(route.sub === "report" ? "report" : "entry");
+        } else {
+          setLoading(true);
+        }
         fetchDiagnosisOrder(route.id)
           .then((orderData) => {
             setActiveOrder(orderData);
+            setCachedOrderResults(orderData?.id || route.id, orderData);
             setViewMode(route.sub === "report" ? "report" : "entry");
           })
           .catch((err) => {
-            setFeedback({
-              type: "error",
-              message: err.message || "Failed to load selected diagnostic order.",
-            });
+            if (!cachedOrder) {
+              setFeedback({
+                type: "error",
+                message: err.message || "Failed to load selected diagnostic order.",
+              });
+            }
           })
           .finally(() => setLoading(false));
       } else if (route.patientId || (route.sub === "patient" && route.patientId)) {
@@ -234,6 +246,9 @@ export default function Diagnosis({ route, navigateTo, user }) {
         fetchDiagnosisByPatient(targetPatientId)
           .then((orderData) => {
             setActiveOrder(orderData);
+            if (orderData?.id) {
+              setCachedOrderResults(orderData.id, orderData);
+            }
             setViewMode(route.sub === "report" ? "report" : "entry");
           })
           .catch((err) => {
@@ -263,7 +278,11 @@ export default function Diagnosis({ route, navigateTo, user }) {
 
   // Select an order to work on
   function selectOrder(order, mode = "entry") {
-    setActiveOrder(order);
+    const cachedOrder = order?.id ? getCachedOrderResults(order.id) : null;
+    setActiveOrder(cachedOrder || order);
+    if (order?.id && !cachedOrder) {
+      setCachedOrderResults(order.id, order);
+    }
     setViewMode(mode);
     if (mode === "report") {
       navigateTo?.(`/diagnosis/${order.id}/report`);
@@ -309,9 +328,50 @@ export default function Diagnosis({ route, navigateTo, user }) {
     setActiveOrder((prev) => (prev ? { ...prev, doctor_remarks: text } : prev));
   }
 
+  // Keyboard shortcut: Ctrl+S / Cmd+S saves results while in Diagnosis entry view
+  useEffect(() => {
+    if (!activeOrder || viewMode !== "entry") return undefined;
+    function onKeyDown(e) {
+      if ((e.ctrlKey || e.metaKey) && (e.key || "").toLowerCase() === "s") {
+        e.preventDefault();
+        if (!isSaving) {
+          void handleSaveResults();
+        }
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
+
+  // Refresh active order from server (useful right after Erba H560 analyzer pushes CBC results)
+  async function handleRefreshActiveOrder() {
+    if (!activeOrder?.id) return;
+    setIsSyncing(true);
+    try {
+      const fresh = await fetchDiagnosisOrder(activeOrder.id);
+      if (fresh) {
+        setActiveOrder(fresh);
+        setCachedOrderResults(fresh.id, fresh);
+        invalidateDomainCache("diagnosis");
+        setFeedback({
+          type: "success",
+          message: "Loaded latest order & analyzer results.",
+        });
+      }
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message: err.message || "Could not refresh order results.",
+      });
+    } finally {
+      setIsSyncing(false);
+    }
+  }
+
   // Batch Save all sub-tests, custom reference ranges/units, and remarks in one go
   async function handleSaveResults() {
     if (!activeOrder) return;
+    invalidateOrderResultsCache(activeOrder.id);
     setIsSaving(true);
     setFeedback({ type: "", message: "" });
 
@@ -481,7 +541,18 @@ export default function Diagnosis({ route, navigateTo, user }) {
           </div>
 
           {/* Action Buttons */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleRefreshActiveOrder}
+              disabled={isSyncing}
+              title="Pull latest results (including Erba H560 analyzer sync)"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 shadow-2xs transition cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw size={14} className={isSyncing ? "animate-spin text-teal-600" : "text-teal-600"} />
+              <span>Pull Results</span>
+            </button>
+
             <button
               type="button"
               onClick={handleSyncCatalogue}
@@ -824,7 +895,8 @@ export default function Diagnosis({ route, navigateTo, user }) {
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Search patient, ID, or order..."
+              data-shortcut-search="true"
+              placeholder="Search patient, ID, or order... (/)"
               value={query}
               onChange={(e) => handleSearchChange(e.target.value)}
               className="h-9 w-full rounded-lg border border-slate-300 bg-white pl-8 pr-3 text-xs text-slate-900 outline-none focus:border-teal-600"
@@ -913,7 +985,6 @@ export default function Diagnosis({ route, navigateTo, user }) {
             <tbody className="divide-y divide-slate-100 text-xs">
               {orders.map((order) => {
                 const patient = order.patient || {};
-                const testsCount = (order.items || []).length;
                 const status = order.order_status || "Pending";
 
                 return (

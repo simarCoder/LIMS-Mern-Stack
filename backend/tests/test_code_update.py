@@ -40,7 +40,7 @@ def test_head_code_update():
     res = client.put(f"/api/tests/{tid}", json={**t1, "ht_code": "CBC_EDITED"})
     assert res.status_code == 200, res.get_json()
     new_code = res.get_json()["test"]["ht_code"]
-    assert new_code == "CBC"
+    assert new_code == "CBC_EDITED"
 
     # Revert back
     res_rev = client.put(f"/api/tests/{tid}", json={**t1, "ht_code": old_code})

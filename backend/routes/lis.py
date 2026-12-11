@@ -8,7 +8,12 @@ from flask import Blueprint, current_app, jsonify, request
 from database import get_db
 from services.auth_middleware import get_current_user
 from services.common import api_error
-from services.lis_service import ingest_cbc_results, lookup_patient_for_lis
+from services.lis_service import (
+    ingest_cbc_results,
+    ingest_em200_results,
+    lookup_order_for_em200,
+    lookup_patient_for_lis,
+)
 
 bp = Blueprint("lis", __name__)
 
@@ -93,6 +98,55 @@ def lis_ingest_cbc():
         connection.rollback()
         current_app.logger.exception("LIS CBC ingestion failed")
         return api_error("Could not save LIS CBC results.", 500)
+
+
+@bp.get("/api/lis/em200-lookup")
+@lis_auth_required
+def lis_em200_lookup():
+    """Look up patient, order & EM200-eligible tests by specimen barcode, Order No (R1), or Patient ID (P1)."""
+    query = (request.args.get("query") or "").strip()
+    if not query:
+        return api_error("Query parameter 'query' is required.", 400)
+    connection = get_db()
+    try:
+        result = lookup_order_for_em200(connection, query)
+    except ValueError as exc:
+        return api_error(str(exc), 400)
+    if result is None:
+        return api_error(f"No patient or order found matching '{query}'.", 404)
+    return jsonify(result), 200
+
+
+@bp.post("/api/lis/em200-results")
+@lis_auth_required
+def lis_ingest_em200():
+    """Ingest Erba EM200 biochemistry results (JSON or raw ASTM E1394-97 message) and populate matching sub-tests."""
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return api_error("A valid JSON object is required.", 400)
+
+    connection = get_db()
+    try:
+        result = ingest_em200_results(connection, payload)
+        connection.commit()
+        return jsonify({
+            "message": f"EM200 results synced to {result['patient_id']} ({result['order_no']}).",
+            "result": result,
+        }), 200
+    except ValueError as exc:
+        connection.rollback()
+        return api_error(str(exc), 400)
+    except LookupError as exc:
+        connection.rollback()
+        return api_error(str(exc), 404)
+    except sqlite3.Error:
+        connection.rollback()
+        current_app.logger.exception("LIS EM200 ingestion failed (SQLite)")
+        return api_error("Could not save LIS EM200 results.", 500)
+    except Exception:
+        connection.rollback()
+        current_app.logger.exception("LIS EM200 ingestion failed")
+        return api_error("Could not save LIS EM200 results.", 500)
 
 
 @bp.get("/api/lis/orders/<int:order_id>/ingestions")

@@ -15,6 +15,7 @@ import {
   Shield,
   Code2,
   UserCheck,
+  Keyboard,
 } from "lucide-react";
 import NavItem from "../components/NavItem.jsx";
 
@@ -35,6 +36,7 @@ export default function NavBar({
   onToggleCollapse,
   user,
   onLogout,
+  onOpenShortcuts,
 }) {
   const [hovered, setHovered] = useState(false);
   const isCollapsed = collapsed && !hovered;
@@ -178,6 +180,27 @@ export default function NavBar({
           collapsed={isCollapsed}
           onClick={() => navigateTo("/settings")}
         />
+
+        {onOpenShortcuts && (
+          <button
+            type="button"
+            onClick={onOpenShortcuts}
+            title={isCollapsed ? "Keyboard Shortcuts (?)" : undefined}
+            className={`flex min-h-10 w-full items-center rounded-lg px-3 text-slate-400 transition-colors hover:bg-white/10 hover:text-white cursor-pointer ${
+              isCollapsed ? "justify-center" : "justify-between"
+            }`}
+          >
+            <span className="flex items-center gap-3">
+              <Keyboard size={17} className="shrink-0" />
+              {!isCollapsed && <span className="text-[13px] font-medium">Shortcuts</span>}
+            </span>
+            {!isCollapsed && (
+              <kbd className="rounded border border-white/20 bg-white/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-300">
+                ?
+              </kbd>
+            )}
+          </button>
+        )}
 
         {/* Logout Button */}
         {user && (

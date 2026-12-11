@@ -8,6 +8,7 @@ import {
   TestTube2,
   FileText,
   X,
+  Barcode,
 } from "lucide-react";
 import { useFeedback } from "../hooks/useFeedback";
 import FeedbackBanner from "../components/common/FeedbackBanner";
@@ -28,7 +29,8 @@ import {
 import DateFilterBar from "../components/common/DateFilterBar";
 import PaginationBar from "../components/common/PaginationBar";
 import SampleCollectionModal from "../components/specimens/SampleCollectionModal";
-import { mapTestsToSpecimens } from "../components/specimens/tubeTypes";
+import PrintBarcodeLabels from "../components/specimens/PrintBarcodeLabels";
+import { ensureSpecimensHaveBarcodes, mapTestsToSpecimens } from "../components/specimens/tubeTypes";
 
 export default function SamplesPage({ navigateTo }) {
   const initialView = getSavedViewState("samples", {
@@ -53,6 +55,12 @@ export default function SamplesPage({ navigateTo }) {
     order: null,
     patient: null,
     initialSpecimens: [],
+  });
+  const [barcodeModalState, setBarcodeModalState] = useState({
+    isOpen: false,
+    order: null,
+    patient: null,
+    specimens: [],
   });
 
   const searchDebounceRef = useRef(null);
@@ -163,15 +171,30 @@ export default function SamplesPage({ navigateTo }) {
   }
 
   function openTubeModal(order) {
-    const initialSpecimens =
+    const raw =
       order.specimens && order.specimens.length > 0
         ? order.specimens
-        : mapTestsToSpecimens(order.items || []);
+        : mapTestsToSpecimens(order.items || [], order);
+    const initialSpecimens = ensureSpecimensHaveBarcodes(raw, order);
     setModalState({
       isOpen: true,
       order,
       patient: order.patient || null,
       initialSpecimens,
+    });
+  }
+
+  function openBarcodeModal(order) {
+    const raw =
+      order.specimens && order.specimens.length > 0
+        ? order.specimens
+        : mapTestsToSpecimens(order.items || [], order);
+    const specimens = ensureSpecimensHaveBarcodes(raw, order);
+    setBarcodeModalState({
+      isOpen: true,
+      order,
+      patient: order.patient || null,
+      specimens,
     });
   }
 
@@ -307,7 +330,8 @@ export default function SamplesPage({ navigateTo }) {
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Search receipt, patient, ID..."
+              data-shortcut-search="true"
+              placeholder="Search receipt, patient, ID... (/)"
               value={search}
               onChange={(e) => handleSearchChange(e.target.value)}
               className="h-9 w-full rounded-lg border border-slate-300 bg-white pl-8 pr-8 text-xs text-slate-900 outline-none focus:border-teal-600"
@@ -361,7 +385,7 @@ export default function SamplesPage({ navigateTo }) {
                     const tubes =
                       order.specimens && order.specimens.length > 0
                         ? order.specimens
-                        : mapTestsToSpecimens(order.items || []);
+                        : mapTestsToSpecimens(order.items || [], order);
 
                     return (
                       <tr key={order.id} className="hover:bg-slate-50/70 transition-colors">
@@ -436,6 +460,15 @@ export default function SamplesPage({ navigateTo }) {
                               <TestTube2 size={13} />
                               <span>{order.sample_collected ? "Edit Tubes" : "Collect Tubes"}</span>
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => openBarcodeModal(order)}
+                              title="Print Sample Barcodes"
+                              className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-slate-800 transition cursor-pointer"
+                            >
+                              <Barcode size={13} />
+                              <span>Barcodes</span>
+                            </button>
                             {p.id && (
                               <button
                                 type="button"
@@ -481,6 +514,20 @@ export default function SamplesPage({ navigateTo }) {
           onSave={handleSaveSpecimens}
           onClose={() =>
             setModalState({ isOpen: false, order: null, patient: null, initialSpecimens: [] })
+          }
+        />
+      )}
+
+      {/* Separate Barcode Label Print Modal */}
+      {barcodeModalState.isOpen && (
+        <PrintBarcodeLabels
+          key={`barcodes_${barcodeModalState.order?.id || "modal"}`}
+          isOpen={barcodeModalState.isOpen}
+          order={barcodeModalState.order}
+          patient={barcodeModalState.patient}
+          specimens={barcodeModalState.specimens}
+          onClose={() =>
+            setBarcodeModalState({ isOpen: false, order: null, patient: null, specimens: [] })
           }
         />
       )}

@@ -708,7 +708,8 @@ export default function CollectionPage({ navigateTo }) {
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Search receipt, patient, ID..."
+              data-shortcut-search="true"
+              placeholder="Search receipt, patient, ID... (/)"
               value={search}
               onChange={(e) => handleSearchChange(e.target.value)}
               className="h-9 w-full rounded-lg border border-slate-300 bg-white pl-8 pr-8 text-xs text-slate-900 outline-none focus:border-teal-600"

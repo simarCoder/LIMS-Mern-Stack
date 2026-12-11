@@ -26,7 +26,11 @@ import {
   updateTestSequence,
   deleteTest as deleteTestApi,
 } from "../services/api";
-import { invalidateDomainCache, setCachedTestCatalog } from "../utils/limsCache";
+import {
+  invalidateDomainCache,
+  invalidateTestCatalogCache,
+  setCachedTestCatalog,
+} from "../utils/limsCache";
 
 // Custom crisp SVG icon for Sub-Test Sequence & Headings Manager
 function SequenceSvgIcon({ className = "w-3.5 h-3.5" }) {
@@ -124,7 +128,11 @@ export default function Tests({ user }) {
         fetchTestCatalog(true),
         fetchStatuses(),
       ]);
-      setTests(Array.isArray(testData) ? testData : []);
+      const list = Array.isArray(testData) ? testData : [];
+      setTests(list);
+      setCachedTestCatalog(
+        list.filter((t) => (t.ht_status || "Active").toLowerCase() === "active"),
+      );
       setStatuses(Array.isArray(statusData) ? statusData : []);
     } catch (err) {
       setFeedback({
@@ -141,7 +149,11 @@ export default function Tests({ user }) {
     Promise.all([fetchTestCatalog(true), fetchStatuses()])
       .then(([testData, statusData]) => {
         if (active) {
-          setTests(Array.isArray(testData) ? testData : []);
+          const list = Array.isArray(testData) ? testData : [];
+      setTests(list);
+      setCachedTestCatalog(
+        list.filter((t) => (t.ht_status || "Active").toLowerCase() === "active"),
+      );
           setStatuses(Array.isArray(statusData) ? statusData : []);
           setIsLoading(false);
         }
@@ -413,7 +425,10 @@ export default function Tests({ user }) {
       }
 
       invalidateDomainCache("diagnosis");
+      invalidateTestCatalogCache();
       resetForm();
+      invalidateDomainCache("diagnosis");
+      invalidateTestCatalogCache();
       await loadCatalog();
     } catch (err) {
       setFeedback({
@@ -432,6 +447,8 @@ export default function Tests({ user }) {
         type: "success",
         message: `Test "${test.ht_name}" removed.`,
       });
+      invalidateDomainCache("diagnosis");
+      invalidateTestCatalogCache();
       await loadCatalog();
     } catch (err) {
       setFeedback({
@@ -467,7 +484,8 @@ export default function Tests({ user }) {
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Search code or test name..."
+              data-shortcut-search="true"
+              placeholder="Search code or test name... (/)"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="h-9 w-full rounded-lg border border-slate-300 bg-white pl-8 pr-7 text-xs text-slate-900 outline-none focus:border-teal-600"

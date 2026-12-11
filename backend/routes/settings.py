@@ -3,7 +3,7 @@ import json
 import sqlite3
 from flask import Blueprint, current_app, g, jsonify, request
 from database import get_db
-from services.auth_middleware import login_required, role_required
+from services.auth_middleware import invalidate_user_cache, login_required, role_required
 from services.common import api_error, utc_now
 
 bp = Blueprint("settings", __name__)
@@ -128,6 +128,7 @@ def save_lab_receipt_settings():
                 "UPDATE labs SET lab_name = ? WHERE lab_id = ?",
                 (lab_name_new[:200], lab_id),
             )
+            invalidate_user_cache(lab_id=lab_id)
 
         connection.commit()
         return jsonify({

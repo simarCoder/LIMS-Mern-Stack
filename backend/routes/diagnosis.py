@@ -129,10 +129,25 @@ def list_diagnosis_orders():
 
         offset = (page - 1) * limit
         rows = connection.execute(
-            f"SELECT * FROM lab_orders WHERE {status_where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+            f"""
+            SELECT lab_orders.*,
+                CASE
+                    WHEN {is_verified_expr} THEN 'Verified'
+                    WHEN {is_in_progress_expr} THEN 'In Progress'
+                    ELSE 'Pending'
+                END AS computed_clinical_status
+            FROM lab_orders
+            WHERE {status_where}
+            ORDER BY created_at DESC, id DESC
+            LIMIT ? OFFSET ?
+            """,
             [*base_params, limit, offset],
         ).fetchall()
-        orders = orders_to_dicts(connection, rows)
+        # Queue view only needs patient, test codes, and status; full sub_tests load on open via /api/diagnosis/orders/:id
+        orders = orders_to_dicts(connection, rows, include_subtests=False)
+        for o, row in zip(orders, rows):
+            if row.get("computed_clinical_status"):
+                o["order_status"] = row["computed_clinical_status"]
         return jsonify({
             "items": orders,
             "total": total_for_status,
@@ -243,11 +258,21 @@ def update_diagnosis_order_results(order_id):
                     params,
                 )
 
-        # 2. Update order-level doctor remarks and order status
+        # 2. Update order-level doctor remarks and order_status
         if doctor_remarks is not None:
             connection.execute(
                 "UPDATE lab_orders SET doctor_remarks = ? WHERE id = ?",
                 (str(doctor_remarks).strip(), order_id),
+            )
+        if row["order_status"] != "Verified":
+            has_entered = connection.execute(
+                f"SELECT 1 FROM lab_orders WHERE id = ? AND ({_HAS_ENTERED_SUBTEST_SQL})",
+                (order_id,),
+            ).fetchone()
+            next_order_status = "In Progress" if has_entered else "Pending"
+            connection.execute(
+                "UPDATE lab_orders SET order_status = ? WHERE id = ? AND order_status != 'Verified'",
+                (next_order_status, order_id),
             )
 
         connection.commit()
@@ -369,6 +394,27 @@ def save_subtest_result(row_id):
             """,
             (value.strip(), notes.strip() or None, status_value, utc_now(), row_id),
         )
+        parent_row = connection.execute(
+            """
+            SELECT o.id, o.order_status
+            FROM lab_orders o
+            JOIN lab_order_items i ON i.order_id = o.id
+            JOIN lab_order_subtests s ON s.order_item_id = i.id
+            WHERE s.id = ?
+            LIMIT 1
+            """,
+            (row_id,),
+        ).fetchone()
+        if parent_row and parent_row["order_status"] != "Verified":
+            has_entered = connection.execute(
+                f"SELECT 1 FROM lab_orders WHERE id = ? AND ({_HAS_ENTERED_SUBTEST_SQL})",
+                (parent_row["id"],),
+            ).fetchone()
+            next_status = "In Progress" if has_entered else "Pending"
+            connection.execute(
+                "UPDATE lab_orders SET order_status = ? WHERE id = ? AND order_status != 'Verified'",
+                (next_status, parent_row["id"]),
+            )
         connection.commit()
         return jsonify({"message": "Result saved."})
     except sqlite3.Error:

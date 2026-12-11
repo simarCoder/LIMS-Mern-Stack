@@ -8,7 +8,7 @@ import {
   FileText,
   TestTube2,
 } from "lucide-react";
-import { defaultReceiptConfig, getReceiptConfig } from "./receiptConfig";
+import { getReceiptConfig } from "./receiptConfig";
 
 export default function PrintReceipt({
   receipt,

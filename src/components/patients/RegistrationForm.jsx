@@ -8,14 +8,21 @@ import {
   ClipboardList,
   Search,
   Check,
-  CreditCard,
   FlaskConical,
   Clock,
   Plus,
   X,
   Sparkles,
   Trash2,
+  Loader2,
 } from "lucide-react";
+
+function createIdempotencyKey() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `reg_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
 
 /**
  * Default empty form state for a new patient registration.
@@ -110,6 +117,8 @@ export default function RegistrationForm({
   const [testSearch, setTestSearch] = useState("");
   const [isTestDropdownOpen, setIsTestDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
+  const inFlightRef = useRef(false);
+  const idempotencyKeyRef = useRef(createIdempotencyKey());
 
   // Synchronize if initialOrder is loaded asynchronously
   useEffect(() => {
@@ -222,6 +231,9 @@ export default function RegistrationForm({
   // Client-side validation & submit dispatch
   async function handleSubmit(e) {
     e.preventDefault();
+    if (inFlightRef.current || isSaving) {
+      return;
+    }
     setErrorMessage("");
     setSuccessNotice("");
 
@@ -288,11 +300,14 @@ export default function RegistrationForm({
       test_rates: customRates,
       referring_doctor_id: referringDoctorId ? Number(referringDoctorId) : null,
       referring_doctor_name: referringDoctorName.trim() || null,
+      idempotency_key: idempotencyKeyRef.current,
     };
 
+    inFlightRef.current = true;
     try {
       await onSubmit(payload);
       setSuccessNotice("Registration saved successfully!");
+      idempotencyKeyRef.current = createIdempotencyKey();
       if (!initialData) {
         handleReset();
       }
@@ -300,6 +315,8 @@ export default function RegistrationForm({
       setErrorMessage(
         err.message || "Failed to save registration. Please verify details.",
       );
+    } finally {
+      inFlightRef.current = false;
     }
   }
 
@@ -1012,7 +1029,9 @@ export default function RegistrationForm({
             <button
               type="button"
               onClick={onCancel}
-              className="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              disabled={isSaving}
+              title={isSaving ? "Please wait while saving completes" : "Cancel"}
+              className="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             >
               Cancel
             </button>
@@ -1020,10 +1039,14 @@ export default function RegistrationForm({
 
           <button
             type="submit"
-            disabled={isSaving}
-            className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-6 py-2.5 text-sm sm:text-base font-semibold text-white shadow-sm transition hover:bg-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-600/30 disabled:opacity-50 cursor-pointer"
+            aria-busy={isSaving}
+            className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-6 py-2.5 text-sm sm:text-base font-semibold text-white shadow-sm transition hover:bg-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-600/30 cursor-pointer"
           >
-            <Save size={18} />
+            {isSaving ? (
+              <Loader2 size={18} className="animate-spin" />
+            ) : (
+              <Save size={18} />
+            )}
             {isSaving
               ? "Saving..."
               : initialData

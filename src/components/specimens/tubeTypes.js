@@ -187,9 +187,98 @@ export const TUBES_CATALOG = [
 ];
 
 /**
+ * Detect which LIS analyzer machine handles a given test item.
+ */
+export function detectAnalyzerMachine(item = {}) {
+  const code = (item.ht_code || item.code || "").toLowerCase();
+  const name = (item.ht_name || item.name || "").toLowerCase();
+  const heading = (item.ht_heading || item.department || "").toLowerCase();
+  const combined = `${code} ${name} ${heading}`;
+
+  if (code === "cbc" || combined.includes("complete blood") || combined.includes("cbc")) {
+    return "Erba H560";
+  }
+
+  const em200Keywords = [
+    "biochemistry", "lft", "liver", "kft", "rft", "kidney", "renal",
+    "lipid", "cholesterol", "triglyceride", "hdl", "glucose", "sugar",
+    "fbs", "rbs", "ppbs", "urea", "creatinine", "uric", "calcium",
+    "bilirubin", "sgot", "sgpt", "alp", "albumin", "hba1c", "iron", "uibc",
+  ];
+  if (em200Keywords.some((kw) => combined.includes(kw))) {
+    return "Erba EM200";
+  }
+
+  return null;
+}
+
+/**
+ * Generate a deterministic 10-digit numeric Code 128 barcode for a specimen tube.
+ * Format: "10" + 6-digit order number/id + 2-digit tube index (e.g. 1000004201).
+ */
+export function generateSpecimenBarcode(order = null, tubeIndex = 0) {
+  const rawOrderId = order?.id
+    ? String(order.id)
+    : String(order?.order_no || "").replace(/\D/g, "");
+  const numericOrder = rawOrderId ? parseInt(rawOrderId, 10) : Math.floor(Date.now() % 1000000);
+  const orderPart = String(Math.abs(numericOrder) % 1000000).padStart(6, "0");
+  const tubePart = String((tubeIndex % 99) + 1).padStart(2, "0");
+  return `10${orderPart}${tubePart}`;
+}
+
+/**
+ * Ensure every specimen object has a barcode and machine tag without overwriting existing values.
+ */
+export function ensureSpecimensHaveBarcodes(specimens = [], order = null) {
+  const used = new Set(
+    specimens.map((s) => (s?.barcode || "").trim()).filter(Boolean),
+  );
+  return specimens.map((s, idx) => {
+    let barcode = (s?.barcode || "").trim();
+    if (!barcode) {
+      let candidate = generateSpecimenBarcode(order, idx);
+      let bump = idx;
+      while (used.has(candidate)) {
+        bump += 1;
+        candidate = generateSpecimenBarcode(order, bump);
+      }
+      barcode = candidate;
+      used.add(barcode);
+    }
+
+    let assignedMachines = Array.isArray(s?.assignedMachines) ? [...s.assignedMachines] : [];
+    if (assignedMachines.length === 0) {
+      const testsText = (s?.assignedTests || []).join(" ").toLowerCase();
+      const specId = (s?.specimenId || "").toLowerCase();
+      if (specId === "edta" || testsText.includes("cbc") || testsText.includes("complete blood")) {
+        assignedMachines.push("Erba H560");
+      }
+      if (
+        specId === "serum_sst" ||
+        specId === "fluoride" ||
+        testsText.includes("hba1c") ||
+        testsText.includes("lft") ||
+        testsText.includes("kft") ||
+        testsText.includes("lipid") ||
+        testsText.includes("glucose") ||
+        testsText.includes("sugar")
+      ) {
+        assignedMachines.push("Erba EM200");
+      }
+    }
+
+    return {
+      ...s,
+      barcode,
+      assignedMachines,
+    };
+  });
+}
+
+/**
  * Automatically maps a list of prescribed laboratory tests to required specimen tubes.
  */
-export function mapTestsToSpecimens(testItems = []) {
+export function mapTestsToSpecimens(testItems = [], order = null) {
   const tubesMap = new Map();
 
   for (const item of testItems) {
@@ -231,6 +320,8 @@ export function mapTestsToSpecimens(testItems = []) {
         site: matchedDef.defaultSite,
         temperature: matchedDef.defaultTemp,
         assignedTests: [],
+        assignedTestCodes: [],
+        assignedMachines: [],
       });
     }
 
@@ -238,6 +329,14 @@ export function mapTestsToSpecimens(testItems = []) {
     const testLabel = item.ht_name || item.name || item.ht_code || "Investigation";
     if (!tubeEntry.assignedTests.includes(testLabel)) {
       tubeEntry.assignedTests.push(testLabel);
+    }
+    const testCode = (item.ht_code || item.code || "").toUpperCase();
+    if (testCode && !tubeEntry.assignedTestCodes.includes(testCode)) {
+      tubeEntry.assignedTestCodes.push(testCode);
+    }
+    const machine = detectAnalyzerMachine(item);
+    if (machine && !tubeEntry.assignedMachines.includes(machine)) {
+      tubeEntry.assignedMachines.push(machine);
     }
   }
 
@@ -261,8 +360,10 @@ export function mapTestsToSpecimens(testItems = []) {
       site: def.defaultSite,
       temperature: def.defaultTemp,
       assignedTests: ["General Registration"],
+      assignedTestCodes: [],
+      assignedMachines: [],
     });
   }
 
-  return Array.from(tubesMap.values());
+  return ensureSpecimensHaveBarcodes(Array.from(tubesMap.values()), order);
 }

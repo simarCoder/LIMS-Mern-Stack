@@ -5,8 +5,6 @@ import {
   ChevronRight,
   X,
   Check,
-  Clock,
-  Sparkles,
 } from "lucide-react";
 
 /**

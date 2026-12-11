@@ -63,7 +63,8 @@ export default function PatientList({
               />
               <input
                 type="text"
-                placeholder="Search by name, PT ID, phone..."
+                data-shortcut-search="true"
+                placeholder="Search by name, PT ID, phone... (/)"
                 value={search}
                 onChange={(e) => onSearchChange(e.target.value)}
                 onKeyDown={(e) => {

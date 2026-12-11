@@ -221,24 +221,17 @@ def list_patients_paginated(
 
 
 def get_dashboard_summary(connection, today_date_str, tz_offset=330):
-    """Return lightweight dashboard counts and latest 6 registrations."""
+    """Return lightweight dashboard counts and latest 6 registrations in 2 queries."""
     start_iso, end_iso = local_date_range_to_utc_bounds(today_date_str, today_date_str, tz_offset)
     agg = connection.execute(
         """
         SELECT
             COUNT(*) AS total,
             SUM(CASE WHEN LOWER(COALESCE(patient_gender, '')) = 'male' THEN 1 ELSE 0 END) AS male_count,
-            SUM(CASE WHEN LOWER(COALESCE(patient_gender, '')) = 'female' THEN 1 ELSE 0 END) AS female_count
+            SUM(CASE WHEN LOWER(COALESCE(patient_gender, '')) = 'female' THEN 1 ELSE 0 END) AS female_count,
+            SUM(CASE WHEN patient_created_at >= ? AND patient_created_at <= ? THEN 1 ELSE 0 END) AS today_count
         FROM patients
         WHERE is_active = 1
-        """
-    ).fetchone()
-
-    today_row = connection.execute(
-        """
-        SELECT COUNT(*) AS cnt
-        FROM patients
-        WHERE is_active = 1 AND patient_created_at >= ? AND patient_created_at <= ?
         """,
         (start_iso, end_iso),
     ).fetchone()
@@ -249,7 +242,7 @@ def get_dashboard_summary(connection, today_date_str, tz_offset=330):
 
     return {
         "total": int(agg["total"] or 0) if agg else 0,
-        "today": int(today_row["cnt"] or 0) if today_row else 0,
+        "today": int(agg["today_count"] or 0) if agg else 0,
         "male": int(agg["male_count"] or 0) if agg else 0,
         "female": int(agg["female_count"] or 0) if agg else 0,
         "recent_patients": [patient_to_dict(r) for r in recent_rows],

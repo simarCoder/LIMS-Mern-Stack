@@ -104,6 +104,10 @@ export default function PrintDiagnosticReport({
 
   const receiptNumber = order.order_no || (order.id ? `R${order.id}` : "R1");
   const patientId = patient.patientId || (patient.id ? `P${patient.id}` : "P1");
+  const sampleTypeLabel =
+    (Array.isArray(order.specimens) && order.specimens.length > 0
+      ? order.specimens.map((s) => s.specimenName || s.tubeDef?.name).filter(Boolean).join(", ")
+      : "") || "Whole Blood (EDTA)";
 
   const headerBlocks = (config.customBlocks || []).filter((b) => b.placement === "header");
   const bodyBlocks = (config.customBlocks || []).filter((b) => b.placement === "body");
@@ -296,6 +300,15 @@ export default function PrintDiagnosticReport({
                   </span>
                 </div>
               )}
+
+              <div>
+                <span className="text-slate-600 font-semibold block text-[2.2mm] uppercase tracking-wide">
+                  Sample Type
+                </span>
+                <span style={{ color: inks.text }} className="font-medium block truncate">
+                  {sampleTypeLabel}
+                </span>
+              </div>
             </div>
           </section>
         );
@@ -309,28 +322,28 @@ export default function PrintDiagnosticReport({
               className="w-full text-left border-collapse bg-white"
             >
               <thead>
-                <tr className="border-y border-slate-500 bg-white font-bold uppercase tracking-wider text-[2.5mm] text-slate-800">
-                  <th className="py-1.5 px-2 w-[42%]">Investigation / Parameter</th>
-                  <th className="py-1.5 px-2 text-right w-[18%]">Observed Value</th>
+                <tr className="border-y border-slate-600 bg-slate-100/90 font-bold uppercase tracking-wider text-[2.5mm] text-slate-900">
+                  <th className="py-1.5 px-2 w-[42%]">Parameters</th>
+                  <th className="py-1.5 px-2 text-right w-[18%]">Value</th>
                   {config.toggles.showFlag && (
-                    <th className="py-1.5 px-2 text-center w-[10%]">Flag</th>
+                    <th className="py-1.5 px-2 text-center w-[10%]">H/L</th>
                   )}
                   {config.toggles.showUnit && (
-                    <th className="py-1.5 px-2 text-center w-[12%]">Units</th>
+                    <th className="py-1.5 px-2 text-center w-[12%]">Unit</th>
                   )}
                   {config.toggles.showRefInterval && (
-                    <th className="py-1.5 px-2 text-left w-[18%]">Reference Interval</th>
+                    <th className="py-1.5 px-2 text-left w-[18%]">Ref. Range</th>
                   )}
                 </tr>
               </thead>
               <tbody>
                 {items.map((item) => (
                   <Fragment key={item.id}>
-                    <tr className="bg-white border-b border-slate-400">
+                    <tr className="bg-white border-b border-slate-500">
                       <td
                         colSpan={5}
                         style={{ color: inks.accent }}
-                        className="pt-2 pb-1 px-2 font-bold uppercase tracking-wider text-[2.6mm]"
+                        className="pt-2 pb-1 px-2 font-extrabold uppercase tracking-wider text-[2.7mm]"
                       >
                         <div className="flex items-center justify-between">
                           <span>{item.ht_name}</span>
@@ -348,11 +361,11 @@ export default function PrintDiagnosticReport({
                         const isHeading = (st.st_type || "").toLowerCase() === "heading";
                         if (isHeading) {
                           return (
-                            <tr key={st.id || idx} className="border-b border-slate-200 bg-white">
+                            <tr key={st.id || idx} className="border-y border-slate-300 bg-slate-50/90">
                               <td
                                 colSpan={5}
-                                style={{ color: inks.accent }}
-                                className="pt-2 pb-0.5 px-2 pl-3 font-bold uppercase tracking-wider text-[2.4mm]"
+                                style={{ color: inks.text }}
+                                className="pt-1.5 pb-1 px-2 font-bold uppercase tracking-wider text-[2.45mm]"
                               >
                                 {st.st_name}
                               </td>
@@ -394,9 +407,9 @@ export default function PrintDiagnosticReport({
                             {config.toggles.showFlag && (
                               <td
                                 style={{ ...cellPadStyle, color: valColor }}
-                                className={`px-2 text-center text-[2.4mm] ${isHigh || isLow ? "font-bold" : "font-normal text-slate-600"}`}
+                                className={`px-2 text-center text-[2.4mm] ${isHigh || isLow ? "font-extrabold" : "font-normal text-slate-500"}`}
                               >
-                                {isHigh ? "HIGH ↑" : isLow ? "LOW ↓" : "Normal"}
+                                {isHigh ? "H" : isLow ? "L" : "—"}
                               </td>
                             )}
 

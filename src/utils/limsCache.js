@@ -396,3 +396,93 @@ export function getCachedTestCatalog() {
 export function setCachedTestCatalog(tests) {
   writeStorage("test_catalog_active", tests);
 }
+
+export function invalidateTestCatalogCache() {
+  memoryStore.delete("test_catalog_active");
+  if (typeof window !== "undefined") {
+    try {
+      sessionStorage.removeItem(`${STORAGE_PREFIX}test_catalog_active`);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+// ==========================================
+// Patient Order Results Browser Storage Cache (TTL-based)
+// ==========================================
+
+const RESULTS_STORAGE_PREFIX = "lims_results_cache_v1_";
+export const DEFAULT_RESULTS_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+export function getCachedOrderResults(orderId) {
+  if (!orderId || !ensureActiveOrPurge()) return null;
+  const key = `order_results_${orderId}`;
+  const mem = memoryStore.get(key);
+  if (mem && mem.expiresAt > Date.now()) {
+    return mem.data;
+  }
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(`${RESULTS_STORAGE_PREFIX}${orderId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !parsed.expiresAt || parsed.expiresAt <= Date.now()) {
+      localStorage.removeItem(`${RESULTS_STORAGE_PREFIX}${orderId}`);
+      memoryStore.delete(key);
+      return null;
+    }
+    memoryStore.set(key, parsed);
+    return parsed.data;
+  } catch {
+    return null;
+  }
+}
+
+export function setCachedOrderResults(orderId, orderData, ttlMs = DEFAULT_RESULTS_CACHE_TTL_MS) {
+  if (!orderId || !orderData || !ensureActiveOrPurge()) return;
+  const entry = {
+    data: orderData,
+    cachedAt: Date.now(),
+    expiresAt: Date.now() + Math.max(1000, Number(ttlMs) || DEFAULT_RESULTS_CACHE_TTL_MS),
+  };
+  memoryStore.set(`order_results_${orderId}`, entry);
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem(`${RESULTS_STORAGE_PREFIX}${orderId}`, JSON.stringify(entry));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+}
+
+export function invalidateOrderResultsCache(orderId = null) {
+  if (orderId) {
+    memoryStore.delete(`order_results_${orderId}`);
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.removeItem(`${RESULTS_STORAGE_PREFIX}${orderId}`);
+      } catch {
+        // ignore
+      }
+    }
+    return;
+  }
+  for (const key of Array.from(memoryStore.keys())) {
+    if (key.startsWith("order_results_")) {
+      memoryStore.delete(key);
+    }
+  }
+  if (typeof window !== "undefined") {
+    try {
+      for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(RESULTS_STORAGE_PREFIX)) {
+          localStorage.removeItem(k);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+}

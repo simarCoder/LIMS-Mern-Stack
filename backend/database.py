@@ -231,6 +231,10 @@ CREATE INDEX IF NOT EXISTS idx_sub_tests_code ON sub_tests(ht_code);
 CREATE INDEX IF NOT EXISTS idx_payments_ledger_order ON payments_ledger(order_id);
 CREATE INDEX IF NOT EXISTS idx_lis_ingestions_order ON lis_ingestions(order_id);
 CREATE INDEX IF NOT EXISTS idx_lis_ingestions_patient ON lis_ingestions(patient_record_id);
+CREATE INDEX IF NOT EXISTS idx_lis_ingestions_sample ON lis_ingestions(machine_sample_id);
+CREATE INDEX IF NOT EXISTS idx_lab_orders_order_no_lower ON lab_orders(LOWER(order_no));
+CREATE INDEX IF NOT EXISTS idx_patients_patient_id_lower ON patients(LOWER(patient_id));
+CREATE INDEX IF NOT EXISTS idx_patients_machine_id_lower ON patients(LOWER(machine_id));
 """
 
 # -----------------------------------------------------------------------------
@@ -654,14 +658,45 @@ CLINICAL_CATALOG = [
         "ht_ref_ranges": "Age & sex specific ranges apply",
         "ht_interpretation": "Screening test for anemia, infection, and hematologic disorders",
         "sub_tests": [
-            ("Haemoglobin (Hb)", "Numeric", "g/dL", "Cyanmethemoglobin", "Male: 13.0 - 17.0, Female: 12.0 - 15.5", 1),
-            ("Total RBC Count", "Numeric", "million/µL", "Automated Impedance", "Male: 4.5 - 5.5, Female: 3.8 - 4.8", 2),
-            ("Total Leukocyte Count (WBC)", "Numeric", "cells/µL", "Automated Impedance", "4000 - 11000", 3),
-            ("Platelet Count", "Numeric", "lakhs/µL", "Automated Impedance", "1.50 - 4.50", 4),
-            ("Packed Cell Volume (PCV)", "Numeric", "%", "Calculated", "Male: 40 - 50, Female: 36 - 46", 5),
-            ("Mean Corpuscular Volume (MCV)", "Numeric", "fL", "Calculated", "80 - 100", 6),
-            ("Mean Corpuscular Hemoglobin (MCH)", "Numeric", "pg", "Calculated", "27 - 32", 7),
-            ("MCHC", "Numeric", "g/dL", "Calculated", "32 - 36", 8),
+            ("DIFFERENTIAL LEUCOCYTE COUNT (DLC)", "Heading", "", "", "", 1),
+            ("Total Leukocyte Count (WBC)", "Numeric", "10^3/uL", "Automated Impedance", "3.50 - 9.50", 2),
+            ("Neutrophils (%)", "Numeric", "%", "Automated Flow Cytometry", "40.0 - 75.0", 3),
+            ("Lymphocytes (%)", "Numeric", "%", "Automated Flow Cytometry", "20.0 - 50.0", 4),
+            ("Monocytes (%)", "Numeric", "%", "Automated Flow Cytometry", "3.0 - 10.0", 5),
+            ("Eosinophils (%)", "Numeric", "%", "Automated Flow Cytometry", "0.4 - 8.0", 6),
+            ("Basophils (%)", "Numeric", "%", "Automated Flow Cytometry", "0.0 - 1.0", 7),
+            ("ABSOLUTE LEUCOCYTE COUNT (ALC)", "Heading", "", "", "", 8),
+            ("Absolute Neutrophil Count (NEU#)", "Numeric", "10^3/uL", "Calculated", "1.80 - 6.30", 9),
+            ("Absolute Lymphocyte Count (LYM#)", "Numeric", "10^3/uL", "Calculated", "1.10 - 3.20", 10),
+            ("Absolute Monocyte Count (MON#)", "Numeric", "10^3/uL", "Calculated", "0.10 - 0.60", 11),
+            ("Absolute Eosinophil Count (EOS#)", "Numeric", "10^3/uL", "Calculated", "0.02 - 0.52", 12),
+            ("Absolute Basophil Count (BAS#)", "Numeric", "10^3/uL", "Calculated", "0.00 - 0.06", 13),
+            ("EXTENDED LEUCOCYTE & NRBC INDICES", "Heading", "", "", "", 14),
+            ("Atypical Lymphocytes Count (ALY#)", "Numeric", "10^3/uL", "Automated Flow Cytometry", "0.00 - 0.20", 15),
+            ("Atypical Lymphocytes Percentage (ALY%)", "Numeric", "%", "Automated Flow Cytometry", "0.0 - 2.0", 16),
+            ("Large Immature Cells Count (LIC#)", "Numeric", "10^3/uL", "Automated Flow Cytometry", "0.00 - 0.20", 17),
+            ("Large Immature Cells Percentage (LIC%)", "Numeric", "%", "Automated Flow Cytometry", "0.0 - 2.5", 18),
+            ("Nucleated Red Blood Cells Count (NRBC#)", "Numeric", "10^3/uL", "Automated Flow Cytometry", "0.000 - 9999.999", 19),
+            ("Nucleated Red Blood Cells Percentage (NRBC%)", "Numeric", "%", "Automated Flow Cytometry", "0.00 - 9999.99", 20),
+            ("COMPLETE BLOOD COUNT; CBC (RBC & INDICES)", "Heading", "", "", "", 21),
+            ("Haemoglobin (Hb)", "Numeric", "g/dL", "Cyanmethemoglobin", "11.5 - 17.5", 22),
+            ("Total RBC Count", "Numeric", "10^6/uL", "Automated Impedance", "3.80 - 5.80", 23),
+            ("Packed Cell Volume (PCV / HCT)", "Numeric", "%", "Calculated", "35.0 - 50.0", 24),
+            ("Mean Corpuscular Volume (MCV)", "Numeric", "fL", "Calculated", "82.0 - 100.0", 25),
+            ("Mean Corpuscular Hemoglobin (MCH)", "Numeric", "pg", "Calculated", "27.0 - 34.0", 26),
+            ("Mean Corpuscular Hemoglobin Concentration (MCHC)", "Numeric", "g/dL", "Calculated", "31.6 - 35.4", 27),
+            ("Red Cell Distribution Width - CV (RDW-CV)", "Numeric", "%", "Calculated", "11.0 - 16.0", 28),
+            ("Red Cell Distribution Width - SD (RDW-SD)", "Numeric", "fL", "Calculated", "35.0 - 56.0", 29),
+            ("Mentzer Index", "Numeric", "Index", "Calculated", "", 30),
+            ("Red Cell Distribution Width Index (RDWI)", "Numeric", "Index", "Calculated", "", 31),
+            ("PLATELETS COUNT", "Heading", "", "", "", 32),
+            ("Platelet Count (PLT)", "Numeric", "10^3/uL", "Automated Impedance", "125 - 350", 33),
+            ("Mean Platelet Volume (MPV)", "Numeric", "fL", "Calculated", "6.5 - 12.0", 34),
+            ("Platelet Distribution Width - SD (PDW-SD)", "Numeric", "fL", "Calculated", "9.0 - 17.0", 35),
+            ("Platelet Distribution Width - CV (PDW-CV)", "Numeric", "%", "Calculated", "10.0 - 17.9", 36),
+            ("Plateletcrit (PCT)", "Numeric", "%", "Calculated", "0.108 - 0.282", 37),
+            ("Platelet Larger Cell Ratio (P-LCR)", "Numeric", "%", "Calculated", "11.0 - 45.0", 38),
+            ("Platelet Larger Cell Count (P-LCC)", "Numeric", "10^3/uL", "Calculated", "30 - 90", 39),
         ],
     },
     {
@@ -818,6 +853,10 @@ def init_db():
             connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_patients_active_id ON patients(is_active, id DESC)")
             connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_patients_active_created ON patients(is_active, patient_created_at DESC)")
             connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_patients_machine_id ON patients(machine_id)")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_order_no_lower ON lab_orders(LOWER(order_no))")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_patients_patient_id_lower ON patients(LOWER(patient_id))")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_patients_machine_id_lower ON patients(LOWER(machine_id))")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_lis_ingestions_sample ON lis_ingestions(machine_sample_id)")
             connection.execute(
                 """
                 INSERT INTO status (status_id, status)
@@ -882,6 +921,10 @@ def init_db():
             connection.execute("CREATE INDEX IF NOT EXISTS idx_patients_active_id ON patients(is_active, id DESC)")
             connection.execute("CREATE INDEX IF NOT EXISTS idx_patients_active_created ON patients(is_active, patient_created_at DESC)")
             connection.execute("CREATE INDEX IF NOT EXISTS idx_patients_machine_id ON patients(machine_id)")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_lab_orders_order_no_lower ON lab_orders(LOWER(order_no))")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_patients_patient_id_lower ON patients(LOWER(patient_id))")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_patients_machine_id_lower ON patients(LOWER(machine_id))")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_lis_ingestions_sample ON lis_ingestions(machine_sample_id)")
 
             # Normalize any legacy PT-XXXXXX IDs to simple P1, P2 format
             connection.execute("UPDATE patients SET patient_id = 'P' || id WHERE patient_id LIKE 'PT-%'")

@@ -1,14 +1,8 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, lazy, Suspense } from "react";
 import NavBar from "./pages/NavBar.jsx";
-import DashboardUI from "./pages/DashboardUI.jsx";
-import PatientsPage from "./pages/PatientsPage.jsx";
-import Tests from "./components/Tests.jsx";
-import Diagnosis from "./components/Diagnosis.jsx";
-import SettingsPage from "./pages/SettingsPage.jsx";
-import CollectionPage from "./pages/CollectionPage.jsx";
-import SamplesPage from "./pages/SamplesPage.jsx";
-import DoctorsPage from "./pages/DoctorsPage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
+import ShortcutHelpModal from "./components/common/ShortcutHelpModal.jsx";
+import ErrorBoundary from "./components/common/ErrorBoundary.jsx";
 import { clearAllLimsCache } from "./utils/limsCache.js";
 import { fetchLabSettings } from "./services/api.js";
 import { saveReportConfig, normalizeReportConfig } from "./components/settings/reportConfig.js";
@@ -16,7 +10,17 @@ import { saveReceiptConfig, normalizeReceiptConfig } from "./components/patients
 import { useRouting } from "./hooks/useRouting.js";
 import { useAuth } from "./hooks/useAuth.js";
 import { useKeepAlive } from "./hooks/useKeepAlive.js";
+import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts.js";
 import { Microscope } from "lucide-react";
+
+const DashboardUI = lazy(() => import("./pages/DashboardUI.jsx"));
+const PatientsPage = lazy(() => import("./pages/PatientsPage.jsx"));
+const Tests = lazy(() => import("./components/Tests.jsx"));
+const Diagnosis = lazy(() => import("./components/Diagnosis.jsx"));
+const SettingsPage = lazy(() => import("./pages/SettingsPage.jsx"));
+const CollectionPage = lazy(() => import("./pages/CollectionPage.jsx"));
+const SamplesPage = lazy(() => import("./pages/SamplesPage.jsx"));
+const DoctorsPage = lazy(() => import("./pages/DoctorsPage.jsx"));
 
 export default function App() {
   const { route, navigateTo, page } = useRouting();
@@ -25,6 +29,14 @@ export default function App() {
   useKeepAlive(!authLoading);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
   const [patients, setPatients] = useState([]);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+
+  useKeyboardShortcuts({
+    enabled: isAuthenticated,
+    navigateTo,
+    onToggleHelp: setShortcutsOpen,
+    helpOpen: shortcutsOpen,
+  });
 
   // Ensure unauthenticated users are directed to /login in the browser URL bar
   useEffect(() => {
@@ -162,10 +174,25 @@ export default function App() {
         onToggleCollapse={() => setSidebarCollapsed((value) => !value)}
         user={user}
         onLogout={handleLogout}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
       />
       <main className="ml-18 flex-1 p-3 md:p-4 overflow-x-hidden transition-all print:ml-0 print:p-0 print:overflow-visible">
-        {renderRoutedPage()}
+        <ErrorBoundary>
+          <Suspense
+            fallback={
+              <div className="flex h-64 items-center justify-center text-xs font-semibold text-teal-700">
+                Loading module...
+              </div>
+            }
+          >
+            {renderRoutedPage()}
+          </Suspense>
+        </ErrorBoundary>
       </main>
+      <ShortcutHelpModal
+        isOpen={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+      />
     </div>
   );
 }

@@ -161,9 +161,6 @@ export default function PatientsPage({
     const cachedTests = getCachedTestCatalog();
     if (cachedTests && cachedTests.length > 0) {
       setTests(cachedTests);
-      return () => {
-        active = false;
-      };
     }
 
     fetchTestCatalog(false)

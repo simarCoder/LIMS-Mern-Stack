@@ -1,0 +1,6 @@
+{
+  "lims_url": "https://your-online-lims-url.vercel.app",
+  "api_key": "PASTE_YOUR_LIS_API_KEY_HERE",
+  "host": "0.0.0.0",
+  "port": 12377
+}
