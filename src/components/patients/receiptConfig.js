@@ -125,3 +125,55 @@ export const defaultReceiptConfig = {
     signatureLineHeight: "22px",
   },
 };
+
+const RECEIPT_STORAGE_KEY = "lims_receipt_layout_config";
+
+export function normalizeReceiptConfig(parsed) {
+  if (!parsed || typeof parsed !== "object") return defaultReceiptConfig;
+  return {
+    ...defaultReceiptConfig,
+    ...parsed,
+    facility: { ...defaultReceiptConfig.facility, ...(parsed.facility || {}) },
+    titles: { ...defaultReceiptConfig.titles, ...(parsed.titles || {}) },
+    labels: { ...defaultReceiptConfig.labels, ...(parsed.labels || {}) },
+    footer: {
+      ...defaultReceiptConfig.footer,
+      ...(parsed.footer || {}),
+      notes: Array.isArray(parsed.footer?.notes)
+        ? parsed.footer.notes
+        : defaultReceiptConfig.footer.notes,
+    },
+    layout: { ...defaultReceiptConfig.layout, ...(parsed.layout || {}) },
+    styling: { ...defaultReceiptConfig.styling, ...(parsed.styling || {}) },
+  };
+}
+
+export function getReceiptConfig() {
+  if (typeof window === "undefined") return defaultReceiptConfig;
+  try {
+    const raw = localStorage.getItem(RECEIPT_STORAGE_KEY);
+    if (!raw) return defaultReceiptConfig;
+    return normalizeReceiptConfig(JSON.parse(raw));
+  } catch {
+    return defaultReceiptConfig;
+  }
+}
+
+export function saveReceiptConfig(config) {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(RECEIPT_STORAGE_KEY, JSON.stringify(normalizeReceiptConfig(config)));
+  } catch (e) {
+    console.error("Failed to save receipt config:", e);
+  }
+}
+
+export function resetReceiptConfig() {
+  if (typeof window === "undefined") return defaultReceiptConfig;
+  try {
+    localStorage.removeItem(RECEIPT_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+  return defaultReceiptConfig;
+}

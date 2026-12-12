@@ -1,24 +1,34 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import {
   Sliders,
   Save,
   RotateCcw,
   Printer,
-  GripVertical,
+  Move,
   CheckCircle2,
-  Eye,
-  EyeOff,
   Maximize2,
-  FileCheck,
-  Sparkles,
+  Plus,
+  Trash2,
+  ArrowUp,
+  ArrowDown,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  Palette,
+  Bookmark,
 } from "lucide-react";
 import {
+  REPORT_PRESETS,
+  ACCENT_INK_SWATCHES,
   getReportConfig,
   saveReportConfig,
   resetReportConfig,
+  getCustomReportPresets,
+  saveCustomReportPresets,
+  resolveReportInks,
 } from "./reportConfig";
+import { saveLabReportSettings } from "../../services/api";
 
-// Sample investigation data for live A4 canvas preview
 const SAMPLE_TEST_ITEMS = [
   {
     name: "Haemoglobin (Hb)",
@@ -36,9 +46,9 @@ const SAMPLE_TEST_ITEMS = [
   },
   {
     name: "Total Leukocyte Count (WBC)",
-    value: "7,800",
+    value: "12,400",
     unit: "cells/µL",
-    flag: "NORMAL",
+    flag: "HIGH",
     range: "4,000 - 11,000",
   },
   {
@@ -49,6 +59,10 @@ const SAMPLE_TEST_ITEMS = [
     range: "1.50 - 4.50",
   },
   {
+    name: "Red Cell Indices",
+    isHeading: true,
+  },
+  {
     name: "Packed Cell Volume (PCV)",
     value: "42.6",
     unit: "%",
@@ -57,9 +71,9 @@ const SAMPLE_TEST_ITEMS = [
   },
   {
     name: "Mean Corpuscular Volume (MCV)",
-    value: "87.8",
+    value: "76.2",
     unit: "fL",
-    flag: "NORMAL",
+    flag: "LOW",
     range: "80 - 100",
   },
   {
@@ -90,29 +104,73 @@ const SAMPLE_TEST_ITEMS = [
     flag: "NORMAL",
     range: "20 - 40",
   },
-  {
-    name: "Eosinophils",
-    value: "3",
-    unit: "%",
-    flag: "NORMAL",
-    range: "1 - 6",
-  },
-  {
-    name: "Monocytes",
-    value: "5",
-    unit: "%",
-    flag: "NORMAL",
-    range: "2 - 8",
-  },
 ];
+
+const SECTION_LABELS = {
+  letterhead: "Header / Letterhead",
+  demographics: "Patient Details Box",
+  investigations: "Test Results Table",
+  remarks: "Pathologist Remarks",
+  signatures: "Footer / Signatures",
+};
+
+function NumField({ label, value, onChange, unit = "mm", step = 0.5, min = -100, max = 200 }) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-xs font-semibold text-slate-700 truncate">{label}</span>
+      <div className="flex items-center rounded-lg border border-slate-300 bg-white overflow-hidden focus-within:border-teal-600 focus-within:ring-1 focus-within:ring-teal-600 shrink-0">
+        <input
+          type="number"
+          step={step}
+          min={min}
+          max={max}
+          value={Number.isFinite(Number(value)) ? value : 0}
+          onChange={(e) => {
+            const val = parseFloat(e.target.value);
+            onChange(Number.isNaN(val) ? 0 : val);
+          }}
+          className="w-16 px-2 py-1 text-right text-xs font-mono font-bold text-slate-900 outline-none bg-transparent"
+        />
+        <span className="bg-slate-100 border-l border-slate-200 px-1.5 py-1 text-[10px] font-mono font-bold text-slate-600 select-none">
+          {unit}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function ToggleButton({ label, active, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer text-left flex items-center justify-between gap-1.5 ${
+        active
+          ? "border-teal-700 bg-teal-50 text-teal-950"
+          : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
+      }`}
+    >
+      <span className="truncate">{label}</span>
+      <span
+        className={`h-2 w-2 rounded-full shrink-0 ${
+          active ? "bg-teal-600" : "bg-slate-300"
+        }`}
+      />
+    </button>
+  );
+}
 
 export default function ReportCanvasDesigner() {
   const [config, setConfig] = useState(() => getReportConfig());
-  const [saveSuccess, setSaveSuccess] = useState(false);
-  const [draggedIndex, setDraggedIndex] = useState(null);
+  const [customPresets, setCustomPresets] = useState(() => getCustomReportPresets());
+  const [newPresetName, setNewPresetName] = useState("");
+  const [saveSuccess, setSaveSuccess] = useState("");
+  const [selectedTarget, setSelectedTarget] = useState({ kind: "section", id: "letterhead" });
   const canvasRef = useRef(null);
+  const dragSessionRef = useRef(null);
 
-  // Update specific configuration key
+  const inks = resolveReportInks(config);
+
   function updateConfig(section, key, value) {
     setConfig((prev) => ({
       ...prev,
@@ -124,222 +182,595 @@ export default function ReportCanvasDesigner() {
     setSaveSuccess(false);
   }
 
-  // Handle Save
-  function handleSave() {
-    saveReportConfig(config);
-    setSaveSuccess(true);
-    setTimeout(() => setSaveSuccess(false), 2500);
+  function toggleFlag(key) {
+    updateConfig("toggles", key, !config.toggles[key]);
   }
 
-  // Handle Reset
+  function applyPreset(preset) {
+    setConfig((prev) => ({
+      ...prev,
+      activePresetId: preset.id,
+      colors: { ...prev.colors, ...(preset.patch?.colors || {}) },
+      toggles: { ...prev.toggles, ...(preset.patch?.toggles || {}) },
+      facility: { ...prev.facility, ...(preset.patch?.facility || {}) },
+      customBlocks: preset.patch?.customBlocks ?? prev.customBlocks,
+    }));
+    setSaveSuccess(false);
+  }
+
+  function handleSaveNewPreset() {
+    const trimmed = newPresetName.trim();
+    if (!trimmed) return;
+    const preset = {
+      id: `custom_${Date.now()}`,
+      name: trimmed,
+      description: "Saved Header, Footer & Ink configuration",
+      patch: {
+        colors: { ...config.colors },
+        toggles: { ...config.toggles },
+        facility: { ...config.facility },
+        customBlocks: [...(config.customBlocks || [])],
+      },
+    };
+    const next = [...customPresets, preset];
+    setCustomPresets(next);
+    saveCustomReportPresets(next);
+    setConfig((prev) => ({ ...prev, activePresetId: preset.id }));
+    setNewPresetName("");
+  }
+
+  function handleDeleteCustomPreset(presetId) {
+    const next = customPresets.filter((p) => p.id !== presetId);
+    setCustomPresets(next);
+    saveCustomReportPresets(next);
+  }
+
+  function updateSectionPosition(sectionKey, field, value) {
+    setConfig((prev) => ({
+      ...prev,
+      sectionPositions: {
+        ...prev.sectionPositions,
+        [sectionKey]: {
+          ...(prev.sectionPositions?.[sectionKey] || { xMm: 0, yMm: 0, widthPct: 100 }),
+          [field]: value,
+        },
+      },
+    }));
+    setSaveSuccess(false);
+  }
+
+  function moveSectionInOrder(sectionKey, direction) {
+    setConfig((prev) => {
+      const idx = prev.sectionOrder.indexOf(sectionKey);
+      if (idx === -1) return prev;
+      const targetIdx = idx + direction;
+      if (targetIdx < 0 || targetIdx >= prev.sectionOrder.length) return prev;
+      const next = [...prev.sectionOrder];
+      const [moved] = next.splice(idx, 1);
+      next.splice(targetIdx, 0, moved);
+      return { ...prev, sectionOrder: next };
+    });
+    setSaveSuccess(false);
+  }
+
+  function addCustomBlock(placement) {
+    const id = `blk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const defaultsByPlacement = {
+      header: {
+        title: "Extra Header",
+        text: "NABL / ISO Certified Clinical Diagnostic Centre · Home Collection Available",
+        fontSizeMm: 3.1,
+        align: "center",
+        bold: true,
+        showBorder: true,
+      },
+      footer: {
+        title: "Extra Footer",
+        text: "Note: Results correlate clinically. Partial reproduction of this report is not permitted.",
+        fontSizeMm: 2.9,
+        align: "center",
+        bold: true,
+        showBorder: true,
+      },
+      body: {
+        title: "Custom Note",
+        text: "Sample integrity verified prior to analysis.",
+        fontSizeMm: 3.0,
+        align: "left",
+        bold: false,
+        showBorder: true,
+      },
+    };
+    const preset = defaultsByPlacement[placement] || defaultsByPlacement.body;
+    const newBlock = {
+      id,
+      placement,
+      ...preset,
+      xMm: 0,
+      yMm: 0,
+      widthPct: 100,
+    };
+    setConfig((prev) => ({
+      ...prev,
+      customBlocks: [...(prev.customBlocks || []), newBlock],
+    }));
+    setSelectedTarget({ kind: "custom", id });
+    setSaveSuccess(false);
+  }
+
+  function updateCustomBlock(blockId, field, value) {
+    setConfig((prev) => ({
+      ...prev,
+      customBlocks: (prev.customBlocks || []).map((blk) =>
+        blk.id === blockId ? { ...blk, [field]: value } : blk,
+      ),
+    }));
+    setSaveSuccess(false);
+  }
+
+  function removeCustomBlock(blockId) {
+    setConfig((prev) => ({
+      ...prev,
+      customBlocks: (prev.customBlocks || []).filter((blk) => blk.id !== blockId),
+    }));
+    setSelectedTarget({ kind: "section", id: "letterhead" });
+    setSaveSuccess(false);
+  }
+
+  function startPointerDrag(e, kind, id) {
+    if (e.button !== 0) return;
+    if (["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(e.target.tagName)) return;
+    e.preventDefault();
+    setSelectedTarget({ kind, id });
+
+    const sheetEl = canvasRef.current;
+    const sheetWidthPx = sheetEl ? sheetEl.getBoundingClientRect().width : 793.7;
+    const pxPerMm = sheetWidthPx / 210;
+
+    let origX = 0;
+    let origY = 0;
+    if (kind === "section") {
+      const pos = config.sectionPositions?.[id] || { xMm: 0, yMm: 0 };
+      origX = Number(pos.xMm || 0);
+      origY = Number(pos.yMm || 0);
+    } else {
+      const blk = (config.customBlocks || []).find((b) => b.id === id);
+      origX = Number(blk?.xMm || 0);
+      origY = Number(blk?.yMm || 0);
+    }
+
+    dragSessionRef.current = {
+      kind,
+      id,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX,
+      origY,
+      pxPerMm,
+    };
+  }
+
+  useEffect(() => {
+    function handlePointerMove(e) {
+      const session = dragSessionRef.current;
+      if (!session) return;
+      const dxMm = Number(((e.clientX - session.startX) / session.pxPerMm).toFixed(1));
+      const dyMm = Number(((e.clientY - session.startY) / session.pxPerMm).toFixed(1));
+      const nextX = Number((session.origX + dxMm).toFixed(1));
+      const nextY = Number((session.origY + dyMm).toFixed(1));
+
+      if (session.kind === "section") {
+        setConfig((prev) => ({
+          ...prev,
+          sectionPositions: {
+            ...prev.sectionPositions,
+            [session.id]: {
+              ...(prev.sectionPositions?.[session.id] || { widthPct: 100 }),
+              xMm: nextX,
+              yMm: nextY,
+            },
+          },
+        }));
+      } else {
+        setConfig((prev) => ({
+          ...prev,
+          customBlocks: (prev.customBlocks || []).map((blk) =>
+            blk.id === session.id ? { ...blk, xMm: nextX, yMm: nextY } : blk,
+          ),
+        }));
+      }
+      setSaveSuccess(false);
+    }
+
+    function handlePointerUp() {
+      dragSessionRef.current = null;
+    }
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
+    return () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+    };
+  }, []);
+
+  async function handleSave() {
+    saveReportConfig(config);
+    try {
+      await saveLabReportSettings(config);
+      setSaveSuccess("Synced to Database!");
+    } catch {
+      setSaveSuccess("Saved Locally");
+    }
+    setTimeout(() => setSaveSuccess(""), 2800);
+  }
+
   function handleReset() {
     const fresh = resetReportConfig();
     setConfig(fresh);
-    setSaveSuccess(true);
-    setTimeout(() => setSaveSuccess(false), 2000);
-  }
-
-  // Drag and drop section reordering
-  function handleDragStart(index) {
-    setDraggedIndex(index);
-  }
-
-  function handleDragOver(e, index) {
-    e.preventDefault();
-    if (draggedIndex === null || draggedIndex === index) return;
-
-    const newOrder = [...config.sectionOrder];
-    const item = newOrder.splice(draggedIndex, 1)[0];
-    newOrder.splice(index, 0, item);
-
-    setDraggedIndex(index);
-    setConfig((prev) => ({ ...prev, sectionOrder: newOrder }));
-  }
-
-  function handleDragEnd() {
-    setDraggedIndex(null);
+    setSelectedTarget({ kind: "section", id: "letterhead" });
+    setSaveSuccess("Defaults Restored");
+    setTimeout(() => setSaveSuccess(""), 2000);
   }
 
   function handlePrintSample() {
     window.print();
   }
 
-  // Render individual reorderable section inside canvas
+  function getPositionStyle(pos = {}) {
+    const x = Number(pos.xMm || 0);
+    const y = Number(pos.yMm || 0);
+    const width = Number(pos.widthPct || 100);
+    return {
+      width: `${width}%`,
+      transform: x !== 0 || y !== 0 ? `translate(${x}mm, ${y}mm)` : undefined,
+      position: "relative",
+    };
+  }
+
+  function renderCustomBlock(blk) {
+    const isSelected = selectedTarget.kind === "custom" && selectedTarget.id === blk.id;
+    const alignClass =
+      blk.align === "center"
+        ? "text-center"
+        : blk.align === "right"
+        ? "text-right"
+        : "text-left";
+
+    return (
+      <div
+        key={blk.id}
+        onPointerDown={(e) => startPointerDrag(e, "custom", blk.id)}
+        style={{
+          ...getPositionStyle(blk),
+          fontSize: `${blk.fontSizeMm || 3.1}mm`,
+          borderColor: blk.showBorder ? "#64748b" : undefined,
+        }}
+        className={`group cursor-move rounded-lg px-2.5 py-1 transition bg-white print:cursor-default ${alignClass} ${
+          blk.showBorder ? "border" : ""
+        } ${
+          isSelected
+            ? "ring-2 ring-teal-600 print:ring-0"
+            : "hover:ring-1 hover:ring-teal-500/60 print:ring-0"
+        }`}
+      >
+        <span
+          style={{ color: inks.text }}
+          className={`whitespace-pre-wrap ${blk.bold ? "font-bold" : "font-semibold"}`}
+        >
+          {blk.text}
+        </span>
+      </div>
+    );
+  }
+
   function renderCanvasSection(sectionKey) {
+    const pos = config.sectionPositions?.[sectionKey] || { xMm: 0, yMm: 0, widthPct: 100 };
+    const isSelected = selectedTarget.kind === "section" && selectedTarget.id === sectionKey;
+    const selectionRing = isSelected
+      ? "ring-2 ring-teal-600 print:ring-0"
+      : "hover:ring-1 hover:ring-teal-500/60 print:ring-0";
+
     switch (sectionKey) {
-      case "letterhead":
+      case "letterhead": {
+        const hiddenHeader = !config.toggles.showHeader;
         return (
           <div
             key="letterhead"
-            draggable
-            onDragStart={() => handleDragStart(config.sectionOrder.indexOf("letterhead"))}
-            onDragOver={(e) => handleDragOver(e, config.sectionOrder.indexOf("letterhead"))}
-            onDragEnd={handleDragEnd}
+            onPointerDown={(e) => startPointerDrag(e, "section", "letterhead")}
             style={{
-              paddingBottom: `${config.layout.headerPaddingBottomPx}px`,
+              ...getPositionStyle(pos),
+              paddingBottom: `${config.layout.headerPaddingBottomMm}mm`,
             }}
-            className="group relative cursor-grab rounded border border-transparent hover:border-teal-400/60 hover:bg-teal-50/20 transition p-1"
+            className={`group cursor-move rounded p-1 transition print:p-0 print:cursor-default bg-white ${selectionRing} ${
+              hiddenHeader
+                ? "border border-dashed border-slate-300 print:border-transparent"
+                : ""
+            }`}
           >
-            <div className="absolute -left-6 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 transition text-teal-600 cursor-grab">
-              <GripVertical size={16} />
-            </div>
-
-            <div className={`flex items-start justify-between ${config.toggles.showLetterheadBorder ? "border-b-2 border-slate-900 pb-2" : ""}`}>
-              <div>
-                <h1
-                  style={{ fontSize: `${config.layout.headerFontSizePt}pt` }}
-                  className="font-black uppercase tracking-tight text-slate-900 leading-tight"
-                >
-                  {config.facility.name}
-                </h1>
-                <p className="text-[9.5px] font-bold tracking-widest uppercase text-teal-800">
-                  {config.facility.tagline}
-                </p>
-                <p className="text-[10px] text-slate-600 mt-0.5">
-                  {config.facility.address} · Tel: {config.facility.phone}
-                </p>
-              </div>
-              <div className="text-right">
-                <span className="inline-block rounded border-2 border-slate-900 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-slate-900">
-                  {config.facility.reportTitle}
+            {hiddenHeader && (
+              <div className="absolute inset-0 flex items-center justify-center pointer-events-none print:hidden">
+                <span className="rounded bg-white px-2.5 py-0.5 text-[10px] font-bold text-slate-400 border border-dashed border-slate-300">
+                  Header Hidden — Space Reserved for Pre-Printed Letterhead
                 </span>
               </div>
+            )}
+            <div
+              style={{
+                visibility: hiddenHeader ? "hidden" : "visible",
+                borderColor: config.toggles.showLetterheadBorder ? "#475569" : "transparent",
+              }}
+              className={`flex items-start justify-between ${
+                config.toggles.showLetterheadBorder ? "border-b pb-2" : ""
+              }`}
+            >
+              <div>
+                {config.toggles.showLabName && (
+                  <h1
+                    style={{ fontSize: `${config.layout.headerFontSizeMm}mm`, color: inks.text }}
+                    className="font-bold uppercase tracking-tight leading-tight"
+                  >
+                    {config.facility.name}
+                  </h1>
+                )}
+                {config.toggles.showLabTagline && (
+                  <p
+                    style={{ color: inks.accent }}
+                    className="text-[2.5mm] font-semibold tracking-widest uppercase mt-0.5"
+                  >
+                    {config.facility.tagline}
+                  </p>
+                )}
+                {config.toggles.showLabContact && (
+                  <p style={{ color: inks.text }} className="text-[2.7mm] font-medium mt-0.5 opacity-85">
+                    {config.facility.address} · Tel: {config.facility.phone}
+                  </p>
+                )}
+              </div>
+              {config.toggles.showReportTitleBadge && (
+                <div className="text-right">
+                  <span
+                    style={{ borderColor: inks.accent, color: inks.accent }}
+                    className="inline-block rounded-lg border bg-white px-2.5 py-0.5 text-[2.6mm] font-semibold uppercase tracking-wider"
+                  >
+                    {config.facility.reportTitle}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         );
+      }
 
-      case "demographics":
+      case "demographics": {
+        const hiddenBox = !config.toggles.showDemographicsBox;
         return (
           <div
             key="demographics"
-            draggable
-            onDragStart={() => handleDragStart(config.sectionOrder.indexOf("demographics"))}
-            onDragOver={(e) => handleDragOver(e, config.sectionOrder.indexOf("demographics"))}
-            onDragEnd={handleDragEnd}
+            onPointerDown={(e) => startPointerDrag(e, "section", "demographics")}
             style={{
-              padding: `${config.layout.demographicsPaddingPx}px`,
+              ...getPositionStyle(pos),
+              padding: `${config.layout.demographicsPaddingMm}mm`,
+              borderColor: config.toggles.showDemographicsBorder ? "#cbd5e1" : "transparent",
             }}
-            className="group relative cursor-grab my-1.5 rounded border border-slate-300 bg-slate-50/70 hover:border-teal-400 hover:bg-teal-50/20 transition"
+            className={`group cursor-move my-1.5 rounded-lg bg-white transition print:cursor-default ${
+              config.toggles.showDemographicsBorder ? "border" : ""
+            } ${selectionRing}`}
           >
-            <div className="absolute -left-6 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 transition text-teal-600 cursor-grab">
-              <GripVertical size={16} />
-            </div>
-
-            <div className="grid grid-cols-4 gap-y-1 gap-x-3 text-[11px]">
+            <div
+              style={{ visibility: hiddenBox ? "hidden" : "visible" }}
+              className="grid grid-cols-4 gap-y-1.5 gap-x-3 text-[2.85mm]"
+            >
               <div>
-                <span className="text-slate-500 font-semibold block text-[9px] uppercase">Patient Name:</span>
-                <strong className="text-slate-900 font-bold block truncate">Mr. Rajesh Sharma</strong>
-              </div>
-              <div>
-                <span className="text-slate-500 font-semibold block text-[9px] uppercase">Patient ID:</span>
-                <strong className="text-slate-900 font-mono font-bold block">P1</strong>
-              </div>
-              <div>
-                <span className="text-slate-500 font-semibold block text-[9px] uppercase">Age / Gender:</span>
-                <strong className="text-slate-900 font-bold block">45 Y / Male</strong>
-              </div>
-              <div>
-                <span className="text-slate-500 font-semibold block text-[9px] uppercase">Receipt No:</span>
-                <strong className="text-slate-900 font-mono font-bold block">R1</strong>
-              </div>
-              <div>
-                <span className="text-slate-500 font-semibold block text-[9px] uppercase">Referred By:</span>
-                <span className="text-slate-800 block truncate">Dr. A. K. Verma, MD</span>
-              </div>
-              <div>
-                <span className="text-slate-500 font-semibold block text-[9px] uppercase">Sample Collected:</span>
-                <span className="text-slate-800 block">18 Nov 2026, 09:30 am</span>
-              </div>
-              <div>
-                <span className="text-slate-500 font-semibold block text-[9px] uppercase">Report Generated:</span>
-                <span className="text-slate-800 block">18 Nov 2026, 11:45 am</span>
-              </div>
-              <div>
-                <span className="text-slate-500 font-semibold block text-[9px] uppercase">Status:</span>
-                <span className="inline-flex items-center gap-1 font-bold text-emerald-800 text-[10.5px]">
-                  <CheckCircle2 size={11} className="text-emerald-600" />
-                  <span>Verified</span>
+                <span style={{ color: "#475569" }} className="font-semibold block text-[2.2mm] uppercase tracking-wider">
+                  Patient Name:
                 </span>
+                <strong style={{ color: inks.text }} className="font-semibold block truncate">
+                  Mr. Rajesh Sharma
+                </strong>
               </div>
+              {config.toggles.showPatientId && (
+                <div>
+                  <span style={{ color: "#475569" }} className="font-semibold block text-[2.2mm] uppercase tracking-wider">
+                    Patient ID:
+                  </span>
+                  <strong style={{ color: inks.accent }} className="font-mono font-semibold block">
+                    P1
+                  </strong>
+                </div>
+              )}
+              <div>
+                <span style={{ color: "#475569" }} className="font-semibold block text-[2.2mm] uppercase tracking-wider">
+                  Age / Gender:
+                </span>
+                <strong style={{ color: inks.text }} className="font-semibold block">
+                  45 Y / Male
+                </strong>
+              </div>
+              {config.toggles.showReceiptNo && (
+                <div>
+                  <span style={{ color: "#475569" }} className="font-semibold block text-[2.2mm] uppercase tracking-wider">
+                    Receipt No:
+                  </span>
+                  <strong style={{ color: inks.text }} className="font-mono font-semibold block">
+                    R1
+                  </strong>
+                </div>
+              )}
+              {config.toggles.showReferredBy && (
+                <div>
+                  <span style={{ color: "#475569" }} className="font-semibold block text-[2.2mm] uppercase tracking-wider">
+                    Referred By:
+                  </span>
+                  <span style={{ color: inks.text }} className="font-medium block truncate">
+                    Dr. A. K. Verma, MD
+                  </span>
+                </div>
+              )}
+              {config.toggles.showSampleDate && (
+                <div>
+                  <span style={{ color: "#475569" }} className="font-semibold block text-[2.2mm] uppercase tracking-wider">
+                    Sample Collected:
+                  </span>
+                  <span style={{ color: inks.text }} className="font-medium block">
+                    18 Nov 2026, 09:30 am
+                  </span>
+                </div>
+              )}
+              {config.toggles.showReportDate && (
+                <div>
+                  <span style={{ color: "#475569" }} className="font-semibold block text-[2.2mm] uppercase tracking-wider">
+                    Report Generated:
+                  </span>
+                  <span style={{ color: inks.text }} className="font-medium block">
+                    18 Nov 2026, 11:45 am
+                  </span>
+                </div>
+              )}
+              {config.toggles.showVerifiedStatus && (
+                <div>
+                  <span style={{ color: "#475569" }} className="font-semibold block text-[2.2mm] uppercase tracking-wider">
+                    Status:
+                  </span>
+                  <span
+                    style={{ color: inks.verified }}
+                    className="inline-flex items-center gap-1 font-semibold text-[2.75mm]"
+                  >
+                    <CheckCircle2 size={11} strokeWidth={2.2} />
+                    <span>Verified</span>
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         );
+      }
 
       case "investigations":
         return (
           <div
             key="investigations"
-            draggable
-            onDragStart={() => handleDragStart(config.sectionOrder.indexOf("investigations"))}
-            onDragOver={(e) => handleDragOver(e, config.sectionOrder.indexOf("investigations"))}
-            onDragEnd={handleDragEnd}
-            className="group relative cursor-grab my-1 rounded border border-transparent hover:border-teal-400 hover:bg-teal-50/10 transition p-1"
+            onPointerDown={(e) => startPointerDrag(e, "section", "investigations")}
+            style={getPositionStyle(pos)}
+            className={`group cursor-move my-1 rounded-lg p-1 print:p-0 bg-white transition print:cursor-default ${selectionRing}`}
           >
-            <div className="absolute -left-6 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 transition text-teal-600 cursor-grab">
-              <GripVertical size={16} />
-            </div>
-
             <table
-              style={{ fontSize: `${config.layout.baseFontSizePt}pt` }}
-              className="w-full text-left border-collapse"
+              style={{ fontSize: `${config.layout.baseFontSizeMm}mm`, color: inks.text }}
+              className="w-full text-left border-collapse bg-white"
             >
               <thead>
-                <tr className="border-b-2 border-slate-900 bg-slate-100 text-slate-900 font-bold uppercase tracking-wider text-[9.5px]">
-                  <th className="py-1 px-1.5 w-[42%]">Investigation / Parameter</th>
-                  <th className="py-1 px-1.5 text-right w-[18%]">Observed Value</th>
-                  {config.toggles.showFlag && <th className="py-1 px-1.5 text-center w-[10%]">Flag</th>}
-                  {config.toggles.showUnit && <th className="py-1 px-1.5 text-center w-[12%]">Units</th>}
-                  {config.toggles.showRefInterval && <th className="py-1 px-1.5 text-left w-[18%]">Reference Interval</th>}
+                <tr
+                  style={{ borderColor: "#64748b" }}
+                  className="border-y bg-white font-semibold uppercase tracking-wider text-[2.5mm]"
+                >
+                  <th className="py-1.5 px-1.5 w-[42%]">Investigation / Parameter</th>
+                  <th className="py-1.5 px-1.5 text-right w-[18%]">Observed Value</th>
+                  {config.toggles.showFlag && (
+                    <th className="py-1.5 px-1.5 text-center w-[10%]">Flag</th>
+                  )}
+                  {config.toggles.showUnit && (
+                    <th className="py-1.5 px-1.5 text-center w-[12%]">Units</th>
+                  )}
+                  {config.toggles.showRefInterval && (
+                    <th className="py-1.5 px-1.5 text-left w-[18%]">Reference Interval</th>
+                  )}
                 </tr>
               </thead>
               <tbody>
-                {/* Header row */}
-                <tr className="bg-slate-100/90 border-t border-b border-slate-300">
-                  <td colSpan={5} className="py-0.5 px-1.5 font-bold uppercase tracking-wider text-[9px] text-teal-950">
+                <tr
+                  style={{ borderColor: "#94a3b8" }}
+                  className="bg-white border-b"
+                >
+                  <td
+                    colSpan={5}
+                    style={{ color: inks.accent }}
+                    className="py-1.5 px-1.5 font-bold uppercase tracking-wider text-[2.6mm]"
+                  >
                     <div className="flex items-center justify-between">
                       <span>COMPLETE BLOOD COUNT (CBC)</span>
-                      <span className="font-mono text-slate-500">HAEMATOLOGY</span>
+                      {config.toggles.showDepartmentBadge && (
+                        <span style={{ color: "#475569" }} className="font-mono font-semibold text-[2.3mm]">
+                          HAEMATOLOGY
+                        </span>
+                      )}
                     </div>
                   </td>
                 </tr>
 
-                {SAMPLE_TEST_ITEMS.map((item, idx) => (
-                  <tr
-                    key={idx}
-                    style={{
-                      paddingTop: `${config.layout.tableRowPaddingPx}px`,
-                      paddingBottom: `${config.layout.tableRowPaddingPx}px`,
-                    }}
-                    className="border-b border-slate-200/80"
-                  >
-                    <td className="py-0.5 px-1.5 text-slate-900 font-medium pl-2">
-                      <span>{item.name}</span>
-                      {config.toggles.showMethod && (
-                        <span className="text-[8.5px] text-slate-400 italic ml-1">
-                          (Automated Impedance)
-                        </span>
+                {SAMPLE_TEST_ITEMS.map((item, idx) => {
+                  const cellPadStyle = {
+                    paddingTop: `${config.layout.tableRowPaddingMm}mm`,
+                    paddingBottom: `${config.layout.tableRowPaddingMm}mm`,
+                  };
+
+                  if (item.isHeading) {
+                    return (
+                      <tr
+                        key={idx}
+                        style={{ borderColor: config.toggles.showTableBorders ? "#cbd5e1" : "transparent" }}
+                        className={config.toggles.showTableBorders ? "border-b" : ""}
+                      >
+                        <td
+                          colSpan={5}
+                          style={{ ...cellPadStyle, color: inks.text }}
+                          className="px-1.5 pl-2 font-bold uppercase tracking-wider text-[2.45mm]"
+                        >
+                          {item.name}
+                        </td>
+                      </tr>
+                    );
+                  }
+
+                  const isHigh = item.flag === "HIGH";
+                  const isLow = item.flag === "LOW";
+                  const valColor = isHigh ? inks.high : isLow ? inks.low : inks.text;
+                  return (
+                    <tr
+                      key={idx}
+                      style={{ borderColor: config.toggles.showTableBorders ? "#e2e8f0" : "transparent" }}
+                      className={config.toggles.showTableBorders ? "border-b" : ""}
+                    >
+                      <td style={cellPadStyle} className="px-1.5 font-medium pl-2.5">
+                        <span>{item.name}</span>
+                        {config.toggles.showMethod && (
+                          <span className="text-[2.3mm] font-normal italic ml-1 opacity-75">
+                            (Automated Impedance)
+                          </span>
+                        )}
+                      </td>
+                      <td
+                        style={{ ...cellPadStyle, color: valColor }}
+                        className="px-1.5 text-right font-mono font-bold"
+                      >
+                        {item.value}
+                      </td>
+                      {config.toggles.showFlag && (
+                        <td
+                          style={{ ...cellPadStyle, color: valColor }}
+                          className="px-1.5 text-center font-semibold text-[2.45mm]"
+                        >
+                          {isHigh ? "HIGH ↑" : isLow ? "LOW ↓" : "Normal"}
+                        </td>
                       )}
-                    </td>
-                    <td className="py-0.5 px-1.5 text-right font-mono font-bold text-slate-900">
-                      {item.value}
-                    </td>
-                    {config.toggles.showFlag && (
-                      <td className="py-0.5 px-1.5 text-center font-bold text-[9px] text-slate-400">
-                        {item.flag}
-                      </td>
-                    )}
-                    {config.toggles.showUnit && (
-                      <td className="py-0.5 px-1.5 text-center font-mono text-[9px] text-slate-700">
-                        {item.unit}
-                      </td>
-                    )}
-                    {config.toggles.showRefInterval && (
-                      <td className="py-0.5 px-1.5 font-mono text-[9px] text-slate-700">
-                        {item.range}
-                      </td>
-                    )}
-                  </tr>
-                ))}
+                      {config.toggles.showUnit && (
+                        <td
+                          style={cellPadStyle}
+                          className="px-1.5 text-center font-mono font-medium text-[2.55mm]"
+                        >
+                          {item.unit}
+                        </td>
+                      )}
+                      {config.toggles.showRefInterval && (
+                        <td
+                          style={cellPadStyle}
+                          className="px-1.5 font-mono font-medium text-[2.55mm]"
+                        >
+                          {item.range}
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -350,103 +781,132 @@ export default function ReportCanvasDesigner() {
         return (
           <div
             key="remarks"
-            draggable
-            onDragStart={() => handleDragStart(config.sectionOrder.indexOf("remarks"))}
-            onDragOver={(e) => handleDragOver(e, config.sectionOrder.indexOf("remarks"))}
-            onDragEnd={handleDragEnd}
+            onPointerDown={(e) => startPointerDrag(e, "section", "remarks")}
             style={{
-              marginTop: `${config.layout.remarksMarginTopPx}px`,
+              ...getPositionStyle(pos),
+              marginTop: `${config.layout.remarksMarginTopMm}mm`,
+              borderColor: "#cbd5e1",
             }}
-            className="group relative cursor-grab rounded border border-slate-300 p-2 text-xs bg-slate-50/50 hover:border-teal-400 hover:bg-teal-50/20 transition"
+            className={`group cursor-move rounded-lg border p-2.5 text-xs bg-white transition print:cursor-default ${selectionRing}`}
           >
-            <div className="absolute -left-6 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 transition text-teal-600 cursor-grab">
-              <GripVertical size={16} />
-            </div>
-            <span className="font-bold uppercase tracking-wider text-[9px] text-slate-700 block mb-0.5">
+            <span
+              style={{ color: inks.accent }}
+              className="font-semibold uppercase tracking-wider text-[2.4mm] block mb-0.5"
+            >
               Pathologist Interpretation & Remarks:
             </span>
-            <p className="text-slate-800 text-[10.5px] leading-snug">
-              All hematological parameters are within biological reference intervals. No acute pathological findings.
+            <p style={{ color: inks.text }} className="font-medium text-[2.85mm] leading-snug">
+              Mild leukocytosis noted with borderline microcytosis. Correlate clinically.
             </p>
           </div>
         );
 
-      case "signatures":
+      case "signatures": {
+        const hiddenFooter = !config.toggles.showFooter;
         return (
           <div
             key="signatures"
-            draggable
-            onDragStart={() => handleDragStart(config.sectionOrder.indexOf("signatures"))}
-            onDragOver={(e) => handleDragOver(e, config.sectionOrder.indexOf("signatures"))}
-            onDragEnd={handleDragEnd}
+            onPointerDown={(e) => startPointerDrag(e, "section", "signatures")}
             style={{
-              marginTop: `${config.layout.signaturesMarginTopPx}px`,
+              ...getPositionStyle(pos),
+              marginTop: `${config.layout.signaturesMarginTopMm}mm`,
+              borderColor: hiddenFooter ? undefined : "#94a3b8",
             }}
-            className="group relative cursor-grab pt-2 border-t border-slate-300 hover:border-teal-400 hover:bg-teal-50/10 transition rounded p-1"
+            className={`group relative cursor-move pt-2 transition rounded-lg p-1 print:px-0 print:cursor-default bg-white ${
+              hiddenFooter
+                ? "border border-dashed border-slate-300 print:border-transparent"
+                : "border-t"
+            } ${selectionRing}`}
           >
-            <div className="absolute -left-6 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 transition text-teal-600 cursor-grab">
-              <GripVertical size={16} />
-            </div>
-
-            <div className="flex items-end justify-between text-slate-600">
+            {hiddenFooter && (
+              <div className="absolute inset-0 flex items-center justify-center pointer-events-none print:hidden">
+                <span className="rounded-md bg-white px-2.5 py-0.5 text-[10px] font-semibold text-slate-400 border border-dashed border-slate-300">
+                  Footer Hidden — Bottom Space Reserved
+                </span>
+              </div>
+            )}
+            <div
+              style={{ visibility: hiddenFooter ? "hidden" : "visible", color: inks.text }}
+              className="flex items-end justify-between"
+            >
               <div>
-                <p className="font-bold text-slate-900 text-[9.5px] uppercase tracking-wider">
-                  *** End of Clinical Diagnostic Report ***
-                </p>
-                <p className="text-[8.5px] text-slate-500 mt-0.5">
-                  Standardized 1-page report layout verified electronically.
-                </p>
+                {config.toggles.showEndOfReportText && (
+                  <>
+                    <p className="font-semibold text-[2.5mm] uppercase tracking-wider">
+                      *** End of Clinical Diagnostic Report ***
+                    </p>
+                    <p className="text-[2.35mm] font-medium mt-0.5 opacity-80">
+                      Verified electronically.
+                    </p>
+                  </>
+                )}
               </div>
 
               <div className="flex items-end gap-6 text-center">
                 {config.toggles.showDualSignatures && (
                   <div className="w-40 space-y-0.5">
-                    <div className="border-b border-slate-400 h-5" />
-                    <p className="font-bold text-slate-800 text-[9.5px] uppercase">
+                    <div style={{ borderColor: "#64748b" }} className="border-b h-5" />
+                    <p className="font-semibold text-[2.5mm] uppercase">
                       {config.facility.technologistTitle}
                     </p>
-                    <p className="text-[8px] text-slate-400">Lab Technician</p>
+                    <p className="text-[2.2mm] font-medium opacity-80">Lab Technician</p>
                   </div>
                 )}
 
-                <div className="w-48 space-y-0.5">
-                  <div className="border-b border-slate-600 h-5" />
-                  <p className="font-bold text-slate-900 text-[9.5px] uppercase">
-                    {config.facility.pathologistTitle}
-                  </p>
-                  <p className="text-[8px] text-slate-500">
-                    {config.facility.pathologistSubtitle}
-                  </p>
-                </div>
+                {config.toggles.showPathologistSignature && (
+                  <div className="w-48 space-y-0.5">
+                    <div style={{ borderColor: "#64748b" }} className="border-b h-5" />
+                    <p className="font-semibold text-[2.5mm] uppercase">
+                      {config.facility.pathologistTitle}
+                    </p>
+                    <p className="text-[2.2mm] font-medium opacity-80">
+                      {config.facility.pathologistSubtitle}
+                    </p>
+                  </div>
+                )}
               </div>
             </div>
           </div>
         );
+      }
 
       default:
         return null;
     }
   }
 
+  const selectedSectionPos =
+    selectedTarget.kind === "section"
+      ? config.sectionPositions?.[selectedTarget.id] || { xMm: 0, yMm: 0, widthPct: 100 }
+      : null;
+  const selectedCustomBlock =
+    selectedTarget.kind === "custom"
+      ? (config.customBlocks || []).find((b) => b.id === selectedTarget.id)
+      : null;
+
+  const headerBlocks = (config.customBlocks || []).filter((b) => b.placement === "header");
+  const bodyBlocks = (config.customBlocks || []).filter((b) => b.placement === "body");
+  const footerBlocks = (config.customBlocks || []).filter((b) => b.placement === "footer");
+
   return (
-    <div className="w-full space-y-4">
-      {/* Top Header & Action Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+    <div className="w-full space-y-4 print:space-y-0">
+      {/* Top Action Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs print:hidden">
         <div>
           <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
             <Sliders size={18} className="text-teal-600" />
-            <span>Interactive A4 Report Layout Designer</span>
+            <span>A4 Report Canvas Designer</span>
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Drag canvas blocks, adjust margins, and configure exact spacing to ensure 100% single-page A4 printing.
+            White-paper dark ink printing, Header/Footer presets (space-preserving when hidden), free X/Y positioning, and per-item toggles.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           {saveSuccess && (
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg animate-in fade-in">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg">
               <CheckCircle2 size={14} />
-              <span>Layout Saved!</span>
+              <span>{saveSuccess}</span>
             </span>
           )}
 
@@ -479,233 +939,794 @@ export default function ReportCanvasDesigner() {
         </div>
       </div>
 
-      {/* Main Workspace: Left Controls Sidebar + Right A4 Canvas Preview */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Controls Configuration Panel */}
-        <div className="lg:col-span-4 space-y-4">
-          {/* Margins & Dimensions */}
+      {/* Main Workspace */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start print:block">
+        {/* Controls Sidebar */}
+        <div className="lg:col-span-4 space-y-4 print:hidden">
+          {/* 1. Header & Footer Presets / Templates */}
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3">
-            <h3 className="text-xs font-black uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-2">
-              Physical Page Margins (A4)
+            <h3 className="text-xs font-black uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-2 flex items-center gap-1.5">
+              <Bookmark size={13} className="text-teal-700" />
+              <span>Header & Footer Templates</span>
             </h3>
 
-            <div className="space-y-3 text-xs">
-              <div>
-                <div className="flex justify-between text-slate-700 font-semibold mb-1">
-                  <span>Top Margin:</span>
-                  <span className="font-mono text-teal-700">{config.page.marginTopMm} mm</span>
-                </div>
-                <input
-                  type="range"
-                  min="4"
-                  max="20"
-                  step="1"
-                  value={config.page.marginTopMm}
-                  onChange={(e) => updateConfig("page", "marginTopMm", parseInt(e.target.value, 10))}
-                  className="w-full accent-teal-600 cursor-pointer"
-                />
-              </div>
+            <div className="grid grid-cols-1 gap-1.5">
+              {REPORT_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => applyPreset(preset)}
+                  className={`rounded-xl border px-3 py-2 text-left transition cursor-pointer ${
+                    config.activePresetId === preset.id
+                      ? "border-teal-600 bg-teal-50/70"
+                      : "border-slate-200 bg-white hover:bg-slate-50"
+                  }`}
+                >
+                  <div className="text-xs font-bold text-slate-900">{preset.name}</div>
+                  <div className="text-[10.5px] text-slate-500">{preset.description}</div>
+                </button>
+              ))}
 
-              <div>
-                <div className="flex justify-between text-slate-700 font-semibold mb-1">
-                  <span>Bottom Margin:</span>
-                  <span className="font-mono text-teal-700">{config.page.marginBottomMm} mm</span>
+              {customPresets.map((preset) => (
+                <div
+                  key={preset.id}
+                  className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
+                    config.activePresetId === preset.id
+                      ? "border-teal-600 bg-teal-50/70"
+                      : "border-slate-200 bg-white"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => applyPreset(preset)}
+                    className="flex-1 text-left cursor-pointer"
+                  >
+                    <div className="text-xs font-bold text-slate-900">{preset.name}</div>
+                    <div className="text-[10px] text-teal-700 font-semibold">Saved Custom Preset</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteCustomPreset(preset.id)}
+                    className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                    title="Delete preset"
+                  >
+                    <Trash2 size={13} />
+                  </button>
                 </div>
-                <input
-                  type="range"
-                  min="4"
-                  max="20"
-                  step="1"
-                  value={config.page.marginBottomMm}
-                  onChange={(e) => updateConfig("page", "marginBottomMm", parseInt(e.target.value, 10))}
-                  className="w-full accent-teal-600 cursor-pointer"
-                />
-              </div>
+              ))}
+            </div>
 
-              <div>
-                <div className="flex justify-between text-slate-700 font-semibold mb-1">
-                  <span>Side Margins (L / R):</span>
-                  <span className="font-mono text-teal-700">{config.page.marginLeftMm} mm</span>
-                </div>
-                <input
-                  type="range"
-                  min="6"
-                  max="22"
-                  step="1"
-                  value={config.page.marginLeftMm}
-                  onChange={(e) => {
-                    const val = parseInt(e.target.value, 10);
-                    updateConfig("page", "marginLeftMm", val);
-                    updateConfig("page", "marginRightMm", val);
-                  }}
-                  className="w-full accent-teal-600 cursor-pointer"
-                />
-              </div>
+            <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100">
+              <input
+                type="text"
+                value={newPresetName}
+                onChange={(e) => setNewPresetName(e.target.value)}
+                placeholder="Save current as preset..."
+                className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-teal-600"
+              />
+              <button
+                type="button"
+                onClick={handleSaveNewPreset}
+                disabled={!newPresetName.trim()}
+                className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-black disabled:opacity-40 cursor-pointer"
+              >
+                Save Preset
+              </button>
             </div>
           </div>
 
-          {/* Typography & Spacing */}
+          {/* 2. Print Ink Colors (Pure White Paper) */}
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3">
-            <h3 className="text-xs font-black uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-2">
-              Typography & Row Density
+            <h3 className="text-xs font-black uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-2 flex items-center gap-1.5">
+              <Palette size={13} className="text-teal-700" />
+              <span>Print Ink Colors (White Paper)</span>
             </h3>
 
-            <div className="space-y-3 text-xs">
-              <div>
-                <div className="flex justify-between text-slate-700 font-semibold mb-1">
-                  <span>Base Font Size:</span>
-                  <span className="font-mono text-teal-700">{config.layout.baseFontSizePt} pt</span>
-                </div>
-                <input
-                  type="range"
-                  min="8"
-                  max="11"
-                  step="0.5"
-                  value={config.layout.baseFontSizePt}
-                  onChange={(e) => updateConfig("layout", "baseFontSizePt", parseFloat(e.target.value))}
-                  className="w-full accent-teal-600 cursor-pointer"
-                />
-              </div>
-
-              <div>
-                <div className="flex justify-between text-slate-700 font-semibold mb-1">
-                  <span>Table Row Padding:</span>
-                  <span className="font-mono text-teal-700">{config.layout.tableRowPaddingPx} px</span>
-                </div>
-                <input
-                  type="range"
-                  min="2"
-                  max="8"
-                  step="1"
-                  value={config.layout.tableRowPaddingPx}
-                  onChange={(e) => updateConfig("layout", "tableRowPaddingPx", parseInt(e.target.value, 10))}
-                  className="w-full accent-teal-600 cursor-pointer"
-                />
-              </div>
-
-              <div>
-                <div className="flex justify-between text-slate-700 font-semibold mb-1">
-                  <span>Remarks Top Spacing:</span>
-                  <span className="font-mono text-teal-700">{config.layout.remarksMarginTopPx} px</span>
-                </div>
-                <input
-                  type="range"
-                  min="4"
-                  max="16"
-                  step="2"
-                  value={config.layout.remarksMarginTopPx}
-                  onChange={(e) => updateConfig("layout", "remarksMarginTopPx", parseInt(e.target.value, 10))}
-                  className="w-full accent-teal-600 cursor-pointer"
-                />
-              </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => updateConfig("colors", "mode", "color")}
+                className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold cursor-pointer ${
+                  config.colors?.mode !== "mono"
+                    ? "border-teal-600 bg-teal-50 text-teal-950"
+                    : "border-slate-200 text-slate-600"
+                }`}
+              >
+                Dark Color Ink
+              </button>
+              <button
+                type="button"
+                onClick={() => updateConfig("colors", "mode", "mono")}
+                className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold cursor-pointer ${
+                  config.colors?.mode === "mono"
+                    ? "border-black bg-slate-100 text-black"
+                    : "border-slate-200 text-slate-600"
+                }`}
+              >
+                Pure B&W Only
+              </button>
             </div>
+
+            {config.colors?.mode !== "mono" && (
+              <div className="space-y-2 pt-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-700">Accent / Heading Ink:</span>
+                  <input
+                    type="color"
+                    value={config.colors?.accentInk || "#0f766e"}
+                    onChange={(e) => updateConfig("colors", "accentInk", e.target.value)}
+                    className="h-6 w-10 rounded border border-slate-300 cursor-pointer"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {ACCENT_INK_SWATCHES.map((sw) => (
+                    <button
+                      key={sw.hex}
+                      type="button"
+                      onClick={() => updateConfig("colors", "accentInk", sw.hex)}
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-bold cursor-pointer ${
+                        config.colors?.accentInk === sw.hex
+                          ? "border-slate-900 bg-slate-100"
+                          : "border-slate-200 bg-white"
+                      }`}
+                    >
+                      <span
+                        className="h-2.5 w-2.5 rounded-full"
+                        style={{ backgroundColor: sw.hex }}
+                      />
+                      <span>{sw.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* Element Visibility Toggles */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3">
-            <h3 className="text-xs font-black uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-2">
-              Report Content Toggles
+          {/* 3. Free Placement & Custom Header/Footer Blocks */}
+          <div className="rounded-2xl border border-teal-200 bg-white p-4 shadow-2xs space-y-3">
+            <h3 className="text-xs font-black uppercase tracking-wider text-teal-900 border-b border-slate-100 pb-2 flex items-center gap-1.5">
+              <Move size={13} />
+              <span>Free Placement & Extra Blocks</span>
             </h3>
 
-            <div className="space-y-2.5 text-xs">
-              <label className="flex items-center justify-between cursor-pointer">
-                <div>
-                  <span className="font-bold text-slate-800 block">Show Test Methods</span>
-                  <span className="text-[10.5px] text-slate-500">
-                    {config.toggles.showMethod ? "Enabled" : "Disabled (Keeps report clean & 1-page)"}
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() => addCustomBlock("header")}
+                className="inline-flex items-center justify-center gap-1 rounded-lg border border-teal-600 bg-teal-50 px-2 py-1.5 text-[11px] font-bold text-teal-900 hover:bg-teal-100 cursor-pointer"
+              >
+                <Plus size={12} />
+                <span>Header</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => addCustomBlock("footer")}
+                className="inline-flex items-center justify-center gap-1 rounded-lg border border-teal-600 bg-teal-50 px-2 py-1.5 text-[11px] font-bold text-teal-900 hover:bg-teal-100 cursor-pointer"
+              >
+                <Plus size={12} />
+                <span>Footer</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => addCustomBlock("body")}
+                className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-300 bg-slate-50 px-2 py-1.5 text-[11px] font-bold text-slate-800 hover:bg-slate-100 cursor-pointer"
+              >
+                <Plus size={12} />
+                <span>Note</span>
+              </button>
+            </div>
+
+            {selectedSectionPos && (
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-black uppercase text-slate-900">
+                    {SECTION_LABELS[selectedTarget.id] || selectedTarget.id}
                   </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => moveSectionInOrder(selectedTarget.id, -1)}
+                      title="Move up"
+                      className="rounded border border-slate-300 bg-white p-1 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                    >
+                      <ArrowUp size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => moveSectionInOrder(selectedTarget.id, 1)}
+                      title="Move down"
+                      className="rounded border border-slate-300 bg-white p-1 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                    >
+                      <ArrowDown size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        updateSectionPosition(selectedTarget.id, "xMm", 0);
+                        updateSectionPosition(selectedTarget.id, "yMm", 0);
+                        updateSectionPosition(selectedTarget.id, "widthPct", 100);
+                      }}
+                      className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                    >
+                      Reset
+                    </button>
+                  </div>
                 </div>
-                <input
-                  type="checkbox"
-                  checked={config.toggles.showMethod}
-                  onChange={(e) => updateConfig("toggles", "showMethod", e.target.checked)}
-                  className="h-4 w-4 rounded accent-teal-600 cursor-pointer"
-                />
-              </label>
 
-              <label className="flex items-center justify-between cursor-pointer border-t border-slate-100 pt-2">
-                <div>
-                  <span className="font-bold text-slate-800 block">Doctor Remarks Box</span>
-                  <span className="text-[10.5px] text-slate-500">Pathologist findings and commentary</span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={config.toggles.showDoctorRemarks}
-                  onChange={(e) => updateConfig("toggles", "showDoctorRemarks", e.target.checked)}
-                  className="h-4 w-4 rounded accent-teal-600 cursor-pointer"
+                <NumField
+                  label="Horizontal (Left - / Right +)"
+                  value={selectedSectionPos.xMm}
+                  onChange={(v) => updateSectionPosition(selectedTarget.id, "xMm", v)}
+                  unit="mm"
+                  step={0.5}
+                  min={-80}
+                  max={80}
                 />
-              </label>
+                <NumField
+                  label="Vertical (Up - / Down +)"
+                  value={selectedSectionPos.yMm}
+                  onChange={(v) => updateSectionPosition(selectedTarget.id, "yMm", v)}
+                  unit="mm"
+                  step={0.5}
+                  min={-80}
+                  max={80}
+                />
+                <NumField
+                  label="Block Width"
+                  value={selectedSectionPos.widthPct}
+                  onChange={(v) =>
+                    updateSectionPosition(selectedTarget.id, "widthPct", Math.max(20, Math.min(100, v)))
+                  }
+                  unit="%"
+                  step={5}
+                  min={20}
+                  max={100}
+                />
+              </div>
+            )}
 
-              <label className="flex items-center justify-between cursor-pointer border-t border-slate-100 pt-2">
-                <div>
-                  <span className="font-bold text-slate-800 block">Dual Signatures</span>
-                  <span className="text-[10.5px] text-slate-500">Technologist & Consultant Pathologist</span>
+            {selectedCustomBlock && (
+              <div className="rounded-xl bg-teal-50/50 border border-teal-300 p-3 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-black uppercase text-teal-950">
+                    Custom {selectedCustomBlock.placement} Block
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => removeCustomBlock(selectedCustomBlock.id)}
+                    className="inline-flex items-center gap-1 rounded bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-800 hover:bg-rose-200 cursor-pointer"
+                  >
+                    <Trash2 size={11} />
+                    <span>Delete</span>
+                  </button>
                 </div>
-                <input
-                  type="checkbox"
-                  checked={config.toggles.showDualSignatures}
-                  onChange={(e) => updateConfig("toggles", "showDualSignatures", e.target.checked)}
-                  className="h-4 w-4 rounded accent-teal-600 cursor-pointer"
-                />
-              </label>
 
-              <label className="flex items-center justify-between cursor-pointer border-t border-slate-100 pt-2">
-                <div>
-                  <span className="font-bold text-slate-800 block">Letterhead Solid Divider</span>
-                  <span className="text-[10.5px] text-slate-500">Crisp dark line below lab details</span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={config.toggles.showLetterheadBorder}
-                  onChange={(e) => updateConfig("toggles", "showLetterheadBorder", e.target.checked)}
-                  className="h-4 w-4 rounded accent-teal-600 cursor-pointer"
+                <textarea
+                  rows={2}
+                  value={selectedCustomBlock.text}
+                  onChange={(e) => updateCustomBlock(selectedCustomBlock.id, "text", e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-teal-600"
                 />
-              </label>
+
+                <div className="flex items-center justify-between gap-2">
+                  <select
+                    value={selectedCustomBlock.placement}
+                    onChange={(e) =>
+                      updateCustomBlock(selectedCustomBlock.id, "placement", e.target.value)
+                    }
+                    className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-800"
+                  >
+                    <option value="header">Top (Header)</option>
+                    <option value="body">Body (After Table)</option>
+                    <option value="footer">Bottom (Footer)</option>
+                  </select>
+
+                  <div className="flex items-center gap-1">
+                    {["left", "center", "right"].map((a) => (
+                      <button
+                        key={a}
+                        type="button"
+                        onClick={() => updateCustomBlock(selectedCustomBlock.id, "align", a)}
+                        className={`rounded p-1 border cursor-pointer ${
+                          selectedCustomBlock.align === a
+                            ? "bg-teal-600 text-white border-teal-700"
+                            : "bg-white text-slate-700 border-slate-300"
+                        }`}
+                      >
+                        {a === "left" ? (
+                          <AlignLeft size={12} />
+                        ) : a === "center" ? (
+                          <AlignCenter size={12} />
+                        ) : (
+                          <AlignRight size={12} />
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-4 text-[11px] font-bold text-slate-800">
+                  <label className="inline-flex items-center gap-1 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(selectedCustomBlock.bold)}
+                      onChange={(e) =>
+                        updateCustomBlock(selectedCustomBlock.id, "bold", e.target.checked)
+                      }
+                      className="accent-teal-600"
+                    />
+                    <span>Bold</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(selectedCustomBlock.showBorder)}
+                      onChange={(e) =>
+                        updateCustomBlock(selectedCustomBlock.id, "showBorder", e.target.checked)
+                      }
+                      className="accent-teal-600"
+                    />
+                    <span>Border Box</span>
+                  </label>
+                </div>
+
+                <NumField
+                  label="Font Size"
+                  value={selectedCustomBlock.fontSizeMm}
+                  onChange={(v) => updateCustomBlock(selectedCustomBlock.id, "fontSizeMm", Math.max(1.5, v))}
+                  unit="mm"
+                  step={0.1}
+                  min={1.5}
+                  max={15}
+                />
+                <NumField
+                  label="Horizontal (X)"
+                  value={selectedCustomBlock.xMm}
+                  onChange={(v) => updateCustomBlock(selectedCustomBlock.id, "xMm", v)}
+                  unit="mm"
+                  step={0.5}
+                  min={-80}
+                  max={80}
+                />
+                <NumField
+                  label="Vertical (Y)"
+                  value={selectedCustomBlock.yMm}
+                  onChange={(v) => updateCustomBlock(selectedCustomBlock.id, "yMm", v)}
+                  unit="mm"
+                  step={0.5}
+                  min={-80}
+                  max={80}
+                />
+                <NumField
+                  label="Block Width"
+                  value={selectedCustomBlock.widthPct}
+                  onChange={(v) =>
+                    updateCustomBlock(selectedCustomBlock.id, "widthPct", Math.max(20, Math.min(100, v)))
+                  }
+                  unit="%"
+                  step={5}
+                  min={20}
+                  max={100}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* 4. Separate Selection Buttons for Every Section & Item */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3">
+            <h3 className="text-xs font-black uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-2">
+              Individual Element Selection
+            </h3>
+
+            <div className="space-y-2">
+              <div className="text-[10.5px] font-black uppercase text-slate-500">
+                Header (Preserves Space When Off)
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <ToggleButton
+                  label="Show Header"
+                  active={config.toggles.showHeader}
+                  onClick={() => toggleFlag("showHeader")}
+                />
+                <ToggleButton
+                  label="Header Divider"
+                  active={config.toggles.showLetterheadBorder}
+                  onClick={() => toggleFlag("showLetterheadBorder")}
+                />
+                <ToggleButton
+                  label="Lab Name"
+                  active={config.toggles.showLabName}
+                  onClick={() => toggleFlag("showLabName")}
+                />
+                <ToggleButton
+                  label="Lab Tagline"
+                  active={config.toggles.showLabTagline}
+                  onClick={() => toggleFlag("showLabTagline")}
+                />
+                <ToggleButton
+                  label="Address & Tel"
+                  active={config.toggles.showLabContact}
+                  onClick={() => toggleFlag("showLabContact")}
+                />
+                <ToggleButton
+                  label="Report Badge"
+                  active={config.toggles.showReportTitleBadge}
+                  onClick={() => toggleFlag("showReportTitleBadge")}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2 border-t border-slate-100 pt-2">
+              <div className="text-[10.5px] font-black uppercase text-slate-500">
+                Patient Details Box
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <ToggleButton
+                  label="Patient Box"
+                  active={config.toggles.showDemographicsBox}
+                  onClick={() => toggleFlag("showDemographicsBox")}
+                />
+                <ToggleButton
+                  label="Box Border"
+                  active={config.toggles.showDemographicsBorder}
+                  onClick={() => toggleFlag("showDemographicsBorder")}
+                />
+                <ToggleButton
+                  label="Patient ID"
+                  active={config.toggles.showPatientId}
+                  onClick={() => toggleFlag("showPatientId")}
+                />
+                <ToggleButton
+                  label="Receipt No"
+                  active={config.toggles.showReceiptNo}
+                  onClick={() => toggleFlag("showReceiptNo")}
+                />
+                <ToggleButton
+                  label="Referred By"
+                  active={config.toggles.showReferredBy}
+                  onClick={() => toggleFlag("showReferredBy")}
+                />
+                <ToggleButton
+                  label="Sample Date"
+                  active={config.toggles.showSampleDate}
+                  onClick={() => toggleFlag("showSampleDate")}
+                />
+                <ToggleButton
+                  label="Report Date"
+                  active={config.toggles.showReportDate}
+                  onClick={() => toggleFlag("showReportDate")}
+                />
+                <ToggleButton
+                  label="Verified Badge"
+                  active={config.toggles.showVerifiedStatus}
+                  onClick={() => toggleFlag("showVerifiedStatus")}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2 border-t border-slate-100 pt-2">
+              <div className="text-[10.5px] font-black uppercase text-slate-500">
+                Table & Parameters
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <ToggleButton
+                  label="Row Borders"
+                  active={config.toggles.showTableBorders}
+                  onClick={() => toggleFlag("showTableBorders")}
+                />
+                <ToggleButton
+                  label="Test Code"
+                  active={config.toggles.showDepartmentBadge}
+                  onClick={() => toggleFlag("showDepartmentBadge")}
+                />
+                <ToggleButton
+                  label="Flag Column"
+                  active={config.toggles.showFlag}
+                  onClick={() => toggleFlag("showFlag")}
+                />
+                <ToggleButton
+                  label="Units Column"
+                  active={config.toggles.showUnit}
+                  onClick={() => toggleFlag("showUnit")}
+                />
+                <ToggleButton
+                  label="Ref Range"
+                  active={config.toggles.showRefInterval}
+                  onClick={() => toggleFlag("showRefInterval")}
+                />
+                <ToggleButton
+                  label="Test Method"
+                  active={config.toggles.showMethod}
+                  onClick={() => toggleFlag("showMethod")}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2 border-t border-slate-100 pt-2">
+              <div className="text-[10.5px] font-black uppercase text-slate-500">
+                Remarks & Footer (Preserves Space When Off)
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <ToggleButton
+                  label="Doctor Remarks"
+                  active={config.toggles.showDoctorRemarks}
+                  onClick={() => toggleFlag("showDoctorRemarks")}
+                />
+                <ToggleButton
+                  label="Show Footer"
+                  active={config.toggles.showFooter}
+                  onClick={() => toggleFlag("showFooter")}
+                />
+                <ToggleButton
+                  label="End Note Text"
+                  active={config.toggles.showEndOfReportText}
+                  onClick={() => toggleFlag("showEndOfReportText")}
+                />
+                <ToggleButton
+                  label="Tech Signature"
+                  active={config.toggles.showDualSignatures}
+                  onClick={() => toggleFlag("showDualSignatures")}
+                />
+                <ToggleButton
+                  label="Pathologist Sign"
+                  active={config.toggles.showPathologistSignature}
+                  onClick={() => toggleFlag("showPathologistSignature")}
+                />
+                <ToggleButton
+                  label="Due Balance Gate"
+                  active={config.toggles.warnOnDueReportRelease !== false}
+                  onClick={() => toggleFlag("warnOnDueReportRelease")}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 5. Physical Margins (Numeric mm) */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-2.5">
+            <h3 className="text-xs font-black uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-2">
+              Page Margins (A4 · mm)
+            </h3>
+            <NumField
+              label="Top Margin"
+              value={config.page.marginTopMm}
+              onChange={(v) => updateConfig("page", "marginTopMm", Math.max(0, v))}
+              min={0}
+              max={60}
+            />
+            <NumField
+              label="Bottom Margin"
+              value={config.page.marginBottomMm}
+              onChange={(v) => updateConfig("page", "marginBottomMm", Math.max(0, v))}
+              min={0}
+              max={60}
+            />
+            <NumField
+              label="Left Margin"
+              value={config.page.marginLeftMm}
+              onChange={(v) => updateConfig("page", "marginLeftMm", Math.max(0, v))}
+              min={0}
+              max={50}
+            />
+            <NumField
+              label="Right Margin"
+              value={config.page.marginRightMm}
+              onChange={(v) => updateConfig("page", "marginRightMm", Math.max(0, v))}
+              min={0}
+              max={50}
+            />
+          </div>
+
+          {/* 6. Font Size & Row Spacing (Numeric mm) */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-2.5">
+            <h3 className="text-xs font-black uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-2">
+              Font Size & Row Spacing (mm)
+            </h3>
+            <NumField
+              label="Table Font Size"
+              value={config.layout.baseFontSizeMm}
+              onChange={(v) => updateConfig("layout", "baseFontSizeMm", Math.max(2, v))}
+              step={0.1}
+              min={2}
+              max={8}
+            />
+            <NumField
+              label="Lab Heading Font"
+              value={config.layout.headerFontSizeMm}
+              onChange={(v) => updateConfig("layout", "headerFontSizeMm", Math.max(3, v))}
+              step={0.2}
+              min={3}
+              max={15}
+            />
+            <NumField
+              label="Table Row Padding"
+              value={config.layout.tableRowPaddingMm}
+              onChange={(v) => updateConfig("layout", "tableRowPaddingMm", Math.max(0, v))}
+              step={0.2}
+              min={0}
+              max={10}
+            />
+            <NumField
+              label="Header Bottom Gap"
+              value={config.layout.headerPaddingBottomMm}
+              onChange={(v) => updateConfig("layout", "headerPaddingBottomMm", Math.max(0, v))}
+              step={0.5}
+              min={0}
+              max={30}
+            />
+            <NumField
+              label="Patient Box Padding"
+              value={config.layout.demographicsPaddingMm}
+              onChange={(v) => updateConfig("layout", "demographicsPaddingMm", Math.max(0, v))}
+              step={0.5}
+              min={0}
+              max={15}
+            />
+            <NumField
+              label="Remarks Top Gap"
+              value={config.layout.remarksMarginTopMm}
+              onChange={(v) => updateConfig("layout", "remarksMarginTopMm", Math.max(0, v))}
+              step={0.5}
+              min={0}
+              max={30}
+            />
+            <NumField
+              label="Footer Top Gap"
+              value={config.layout.signaturesMarginTopMm}
+              onChange={(v) => updateConfig("layout", "signaturesMarginTopMm", Math.max(0, v))}
+              step={0.5}
+              min={0}
+              max={40}
+            />
+          </div>
+
+          {/* 7. Letterhead & Signatures Text */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-2.5">
+            <h3 className="text-xs font-black uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-2">
+              Letterhead & Signatures Text
+            </h3>
+            <div className="space-y-2 text-xs">
+              <div>
+                <label className="block text-[10.5px] font-semibold text-slate-500 mb-0.5">Lab Name</label>
+                <input
+                  type="text"
+                  value={config.facility.name}
+                  onChange={(e) => updateConfig("facility", "name", e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-teal-600"
+                />
+              </div>
+              <div>
+                <label className="block text-[10.5px] font-semibold text-slate-500 mb-0.5">Tagline & Report Title</label>
+                <input
+                  type="text"
+                  value={config.facility.tagline}
+                  onChange={(e) => updateConfig("facility", "tagline", e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-teal-600 mb-1.5"
+                />
+                <input
+                  type="text"
+                  value={config.facility.reportTitle}
+                  onChange={(e) => updateConfig("facility", "reportTitle", e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-teal-600"
+                />
+              </div>
+              <div>
+                <label className="block text-[10.5px] font-semibold text-slate-500 mb-0.5">Address & Phone</label>
+                <input
+                  type="text"
+                  value={config.facility.address}
+                  onChange={(e) => updateConfig("facility", "address", e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-teal-600 mb-1.5"
+                />
+                <input
+                  type="text"
+                  value={config.facility.phone}
+                  onChange={(e) => updateConfig("facility", "phone", e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-teal-600"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[10.5px] font-semibold text-slate-500 mb-0.5">Tech Title</label>
+                  <input
+                    type="text"
+                    value={config.facility.technologistTitle}
+                    onChange={(e) => updateConfig("facility", "technologistTitle", e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-2 py-1 text-[11px] text-slate-800 outline-none focus:border-teal-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10.5px] font-semibold text-slate-500 mb-0.5">Pathologist</label>
+                  <input
+                    type="text"
+                    value={config.facility.pathologistTitle}
+                    onChange={(e) => updateConfig("facility", "pathologistTitle", e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-2 py-1 text-[11px] text-slate-800 outline-none focus:border-teal-600"
+                  />
+                </div>
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Right Column: Visual A4 Canvas Preview */}
-        <div className="lg:col-span-8 flex flex-col items-center">
-          <div className="w-full flex items-center justify-between text-xs text-slate-500 px-2 pb-2">
+        {/* Right Column: Unrestricted Flexible A4 Canvas */}
+        <div className="lg:col-span-8 flex flex-col items-center print:block print:w-full">
+          <div className="w-full flex items-center justify-between text-xs text-slate-500 px-2 pb-2 print:hidden">
             <span className="font-bold text-slate-700 flex items-center gap-1.5">
               <Maximize2 size={13} className="text-teal-600" />
-              <span>A4 Canvas Preview (Drag blocks to rearrange)</span>
+              <span>A4 Flexible Canvas (Click & drag any block left, right, up, or down)</span>
             </span>
-            <span className="text-[11px] font-mono text-slate-400">
-              Margins: {config.page.marginTopMm}mm top · {config.page.marginLeftMm}mm sides
+            <span className="text-[11px] font-mono text-slate-500">
+              {config.page.marginTopMm}mm top · {config.page.marginLeftMm}mm L · {config.page.marginRightMm}mm R
             </span>
           </div>
 
-          {/* Canvas Wrapper */}
-          <div className="w-full overflow-x-auto p-4 bg-slate-200/60 rounded-2xl border border-slate-300 flex justify-center shadow-inner">
+          <div className="w-full overflow-x-auto p-4 bg-slate-200/60 rounded-2xl border border-slate-300 flex justify-center shadow-inner print:block print:p-0 print:m-0 print:bg-white print:border-none print:shadow-none print:rounded-none print:overflow-visible">
             <div
               ref={canvasRef}
               id="diagnostic-report-sheet"
               style={{
                 width: "210mm",
                 minHeight: "297mm",
-                maxHeight: "297mm",
                 boxSizing: "border-box",
                 paddingTop: `${config.page.marginTopMm}mm`,
                 paddingBottom: `${config.page.marginBottomMm}mm`,
                 paddingLeft: `${config.page.marginLeftMm}mm`,
                 paddingRight: `${config.page.marginRightMm}mm`,
               }}
-              className="bg-white text-slate-900 shadow-2xl relative select-none flex flex-col justify-between overflow-hidden print:shadow-none print:border-none"
+              className="bg-white text-black shadow-2xl relative select-none flex flex-col justify-between overflow-visible print:shadow-none print:border-none print:block"
             >
-              <div className="space-y-0.5">
+              <div className="space-y-1">
+                {headerBlocks.map((blk) => renderCustomBlock(blk))}
                 {config.sectionOrder.map((key) => renderCanvasSection(key))}
+                {bodyBlocks.map((blk) => renderCustomBlock(blk))}
               </div>
 
-              {/* Watermark/A4 Footer tag */}
-              <div className="text-center text-[7.5px] text-slate-400 tracking-widest uppercase border-t border-slate-100 pt-1 print:hidden">
-                A4 Standard Single-Page Clinical Blueprint · Labora+ LIMS
+              <div className="space-y-1">
+                {footerBlocks.map((blk) => renderCustomBlock(blk))}
+                <div className="text-center text-[7.5px] text-slate-500 tracking-widest uppercase border-t border-slate-200 pt-1 print:hidden">
+                  Unrestricted A4 Flexible Print Canvas · Labora+ LIMS
+                </div>
               </div>
             </div>
           </div>
         </div>
       </div>
+
+      <style>{`
+        @page {
+          size: A4 portrait;
+          margin: ${config.page.marginTopMm}mm ${config.page.marginRightMm}mm ${config.page.marginBottomMm}mm ${config.page.marginLeftMm}mm;
+        }
+
+        @media print {
+          html, body {
+            background-color: #ffffff !important;
+            color: #000000 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+
+          #diagnostic-report-sheet {
+            width: 100% !important;
+            min-height: 0 !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            border: none !important;
+            box-shadow: none !important;
+            overflow: visible !important;
+          }
+
+          table {
+            page-break-inside: auto;
+          }
+
+          tr {
+            page-break-inside: avoid !important;
+          }
+        }
+      `}</style>
     </div>
   );
 }

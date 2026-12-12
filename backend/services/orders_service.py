@@ -1,75 +1,17 @@
 """Order creation and serialization with immutable patient/test snapshots."""
+import json
 from decimal import Decimal, InvalidOperation
 from .common import parse_int, utc_now
-def order_to_dict(connection, order_row):
-    patient_row = connection.execute(
-        "SELECT * FROM patients WHERE id = ?", (order_row["patient_record_id"],)
-    ).fetchone()
-    if patient_row:
-        from .patients_service import patient_to_dict
-        patient = patient_to_dict(patient_row)
-    else:
-        patient = {
-            "id": order_row["patient_record_id"],
-            "patientId": order_row["patient_code_snapshot"] or "",
-            "patient_name": order_row["patient_name_snapshot"],
-            "patient_age": order_row["patient_age_snapshot"] or "",
-            "patient_gender": order_row["patient_gender_snapshot"] or "",
-        }
-    items = connection.execute(
-        "SELECT * FROM lab_order_items WHERE order_id = ? ORDER BY id",
-        (order_row["id"],),
-    ).fetchall()
-    item_dicts = []
-    for item in items:
-        sub_tests = connection.execute(
-            """
-            SELECT id, sub_test_id, name_snapshot, type_snapshot, unit_snapshot,
-                   method_snapshot, default_value_snapshot, ref_ranges_snapshot,
-                   interpretation_snapshot, print_seq, result_value, result_notes,
-                   result_status, updated_at
-            FROM lab_order_subtests
-            WHERE order_item_id = ?
-            ORDER BY print_seq, id
-            """,
-            (item["id"],),
-        ).fetchall()
-        item_dicts.append(
-            {
-                "id": item["id"],
-                "head_test_id": item["head_test_id"],
-                "ht_code": item["test_code_snapshot"],
-                "ht_name": item["test_name_snapshot"],
-                "ht_heading": item["test_heading_snapshot"] or "",
-                "unit_price": float(item["unit_price"] or 0),
-                "sub_tests": [
-                    {
-                        "id": st["id"],
-                        "sub_test_id": st["sub_test_id"],
-                        "st_name": st["name_snapshot"],
-                        "st_type": st["type_snapshot"] or "",
-                        "st_unit": st["unit_snapshot"] or "",
-                        "st_method": st["method_snapshot"] or "",
-                        "st_default_value": st["default_value_snapshot"] or "",
-                        "st_ref_ranges": st["ref_ranges_snapshot"] or "",
-                        "st_interpretation": st["interpretation_snapshot"] or "",
-                        "st_print_seq": st["print_seq"],
-                        "result_value": st["result_value"] or "",
-                        "result_notes": st["result_notes"] or "",
-                        "result_status": st["result_status"] or "Pending",
-                        "updated_at": st["updated_at"],
-                    }
-                    for st in sub_tests
-                ],
-            }
-        )
+
+
+def _assemble_order_dict(order_row, patient, item_dicts):
+    """Assemble an order response dictionary from preloaded patient and item trees."""
     keys = order_row.keys() if hasattr(order_row, "keys") else []
     sample_collected = bool(order_row["sample_collected"]) if "sample_collected" in keys else False
 
     specimens_raw = order_row["specimens_data"] if "specimens_data" in keys else None
     specimens = []
     if specimens_raw:
-        import json
         try:
             specimens = json.loads(specimens_raw) if isinstance(specimens_raw, str) else specimens_raw
         except Exception:
@@ -92,9 +34,14 @@ def order_to_dict(connection, order_row):
     else:
         due_amount = max(0.0, total_val - paid_amount)
 
-    # Compute overall diagnostic status from sub-tests if not explicitly set
+    # Compute overall diagnostic status from reportable sub-tests (excluding Headings)
     raw_status = (order_row["order_status"] or "Pending") if "order_status" in keys else "Pending"
-    all_subtests = [st for it in item_dicts for st in it.get("sub_tests", [])]
+    all_subtests = [
+        st
+        for it in item_dicts
+        for st in it.get("sub_tests", [])
+        if (st.get("st_type") or "").strip().lower() != "heading"
+    ]
     if all_subtests:
         if all(st.get("result_status") == "Verified" for st in all_subtests):
             computed_status = "Verified"
@@ -123,9 +70,139 @@ def order_to_dict(connection, order_row):
         "verified_by": verified_by,
         "verified_at": verified_at,
         "order_status": clinical_status,
+        "referring_doctor_id": order_row["referring_doctor_id"] if "referring_doctor_id" in keys else None,
+        "referring_doctor_name": (order_row["referring_doctor_name"] or "") if "referring_doctor_name" in keys else "",
+        "referring_commission_pct": float(order_row["referring_commission_pct"] or 0) if "referring_commission_pct" in keys else 0.0,
+        "referring_commission_amt": float(order_row["referring_commission_amt"] or 0) if "referring_commission_amt" in keys else 0.0,
         "specimens": specimens,
         "items": item_dicts,
     }
+
+
+def orders_to_dicts(connection, order_rows, include_subtests=True):
+    """Batch-serialize multiple lab_orders in 2–3 bulk queries instead of N+1 loops."""
+    if not order_rows:
+        return []
+
+    from .patients_service import patient_to_dict
+
+    order_ids = [row["id"] for row in order_rows]
+    patient_ids = list({row["patient_record_id"] for row in order_rows if row["patient_record_id"] is not None})
+
+    # 1. Batch fetch patients
+    patients_by_id = {}
+    if patient_ids:
+        p_placeholders = ",".join("?" for _ in patient_ids)
+        p_rows = connection.execute(
+            f"SELECT * FROM patients WHERE id IN ({p_placeholders})",
+            patient_ids,
+        ).fetchall()
+        for p_row in p_rows:
+            patients_by_id[p_row["id"]] = patient_to_dict(p_row)
+
+    # 2. Batch fetch order items
+    o_placeholders = ",".join("?" for _ in order_ids)
+    all_items = connection.execute(
+        f"SELECT * FROM lab_order_items WHERE order_id IN ({o_placeholders}) ORDER BY id",
+        order_ids,
+    ).fetchall()
+
+    # 3. Batch fetch sub-test results for all items (optional for summary/ledger views)
+    subtests_by_item_id = {}
+    item_ids = [item["id"] for item in all_items] if include_subtests else []
+    if item_ids:
+        i_placeholders = ",".join("?" for _ in item_ids)
+        all_subtests = connection.execute(
+            f"""
+            SELECT id, order_item_id, sub_test_id, name_snapshot, type_snapshot, unit_snapshot,
+                   method_snapshot, default_value_snapshot, ref_ranges_snapshot,
+                   interpretation_snapshot, print_seq, result_value, result_notes,
+                   result_status, updated_at
+            FROM lab_order_subtests
+            WHERE order_item_id IN ({i_placeholders})
+            ORDER BY print_seq, id
+            """,
+            item_ids,
+        ).fetchall()
+        for st in all_subtests:
+            subtests_by_item_id.setdefault(st["order_item_id"], []).append(
+                {
+                    "id": st["id"],
+                    "sub_test_id": st["sub_test_id"],
+                    "st_name": st["name_snapshot"],
+                    "st_type": st["type_snapshot"] or "",
+                    "st_unit": st["unit_snapshot"] or "",
+                    "st_method": st["method_snapshot"] or "",
+                    "st_default_value": st["default_value_snapshot"] or "",
+                    "st_ref_ranges": st["ref_ranges_snapshot"] or "",
+                    "st_interpretation": st["interpretation_snapshot"] or "",
+                    "st_print_seq": st["print_seq"],
+                    "result_value": st["result_value"] or "",
+                    "result_notes": st["result_notes"] or "",
+                    "result_status": st["result_status"] or "Pending",
+                    "updated_at": st["updated_at"],
+                }
+            )
+
+    items_by_order_id = {}
+    for item in all_items:
+        items_by_order_id.setdefault(item["order_id"], []).append(
+            {
+                "id": item["id"],
+                "head_test_id": item["head_test_id"],
+                "ht_code": item["test_code_snapshot"],
+                "ht_name": item["test_name_snapshot"],
+                "ht_heading": item["test_heading_snapshot"] or "",
+                "unit_price": float(item["unit_price"] or 0),
+                "sub_tests": subtests_by_item_id.get(item["id"], []),
+            }
+        )
+
+    results = []
+    for order_row in order_rows:
+        pid = order_row["patient_record_id"]
+        patient = patients_by_id.get(pid) or {
+            "id": pid,
+            "patientId": order_row["patient_code_snapshot"] or "",
+            "patient_name": order_row["patient_name_snapshot"],
+            "patient_age": order_row["patient_age_snapshot"] or "",
+            "patient_gender": order_row["patient_gender_snapshot"] or "",
+        }
+        results.append(
+            _assemble_order_dict(
+                order_row,
+                patient,
+                items_by_order_id.get(order_row["id"], []),
+            )
+        )
+    return results
+
+
+def order_to_dict(connection, order_row):
+    if order_row is None:
+        return None
+    return orders_to_dicts(connection, [order_row])[0]
+
+def _resolve_referring_doctor(connection, referring_doctor_id, referring_doctor_name, net_total):
+    """Resolve referring doctor snapshot and commission amount from master directory."""
+    doc_id = None
+    doc_name = str(referring_doctor_name or "").strip() or None
+    comm_pct = Decimal("0.00")
+
+    if referring_doctor_id not in (None, "", 0, "0"):
+        doc_id = parse_int(referring_doctor_id, "Referring Doctor ID", 1)
+        doc_row = connection.execute(
+            "SELECT * FROM referring_doctors WHERE doctor_id = ?", (doc_id,)
+        ).fetchone()
+        if doc_row is not None:
+            doc_name = doc_row["doctor_name"]
+            comm_pct = Decimal(str(doc_row["commission_pct"] or 0))
+        else:
+            doc_id = None
+
+    comm_amt = ((net_total * comm_pct) / Decimal("100")).quantize(Decimal("0.01"))
+    return doc_id, doc_name, comm_pct, comm_amt
+
 
 def create_order_for_patient(
     connection,
@@ -137,6 +214,8 @@ def create_order_for_patient(
     payment_status="Paid",
     paid_amount=None,
     test_rates=None,
+    referring_doctor_id=None,
+    referring_doctor_name=None,
 ):
     if not isinstance(test_ids, list) or not test_ids:
         raise ValueError("Select at least one head test.")
@@ -213,6 +292,9 @@ def create_order_for_patient(
     created_at = utc_now()
 
     sample_collected_val = 1 if sample_collected in {True, 1, "1", "true", "True"} else 0
+    ref_doc_id, ref_doc_name, ref_comm_pct, ref_comm_amt = _resolve_referring_doctor(
+        connection, referring_doctor_id, referring_doctor_name, total
+    )
 
     cursor = connection.execute(
         """
@@ -220,19 +302,32 @@ def create_order_for_patient(
             order_no, patient_record_id, patient_code_snapshot, patient_name_snapshot,
             patient_age_snapshot, patient_gender_snapshot, subtotal, discount, total,
             paid_amount, due_amount,
-            sample_collected, payment_mode, payment_status, created_at
-        ) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            sample_collected, payment_mode, payment_status,
+            referring_doctor_id, referring_doctor_name, referring_commission_pct, referring_commission_amt,
+            created_at
+        ) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             patient_row["id"], patient_code, patient_name, patient_age,
             patient_gender, str(subtotal), str(discount), str(total),
             str(paid), str(due),
-            sample_collected_val, payment_mode or "Cash", actual_payment_status, created_at,
+            sample_collected_val, payment_mode or "Cash", actual_payment_status,
+            ref_doc_id, ref_doc_name, str(ref_comm_pct), str(ref_comm_amt),
+            created_at,
         ),
     )
     order_id = cursor.lastrowid
     order_no = f"R{order_id}"
     connection.execute("UPDATE lab_orders SET order_no = ? WHERE id = ?", (order_no, order_id))
+
+    if paid > Decimal("0.00"):
+        connection.execute(
+            """
+            INSERT INTO payments_ledger (order_id, amount, payment_mode, notes, created_at)
+            VALUES (?, ?, ?, 'Initial registration payment', ?)
+            """,
+            (order_id, str(paid), payment_mode or "Cash", created_at),
+        )
 
     for test in ordered_tests:
         tid = test["head_test_id"]
@@ -291,8 +386,10 @@ def sync_order_for_patient(
     payment_status="Paid",
     paid_amount=None,
     test_rates=None,
+    referring_doctor_id=None,
+    referring_doctor_name=None,
 ):
-    """Update or create the patient's lab order with new tests, discount, and payment mode."""
+    """Update or create the patient's lab order with new tests, discount, payment mode, and referring doctor."""
     existing_order = connection.execute(
         "SELECT * FROM lab_orders WHERE patient_record_id = ? ORDER BY id DESC LIMIT 1",
         (patient_row["id"],),
@@ -307,6 +404,8 @@ def sync_order_for_patient(
                 payment_status=payment_status,
                 paid_amount=paid_amount,
                 test_rates=test_rates,
+                referring_doctor_id=referring_doctor_id,
+                referring_doctor_name=referring_doctor_name,
             )
         return None
 
@@ -385,6 +484,9 @@ def sync_order_for_patient(
         actual_payment_status = "Pending"
 
     sample_val = 1 if sample_collected in {True, 1, "1", "true", "True"} else 0
+    ref_doc_id, ref_doc_name, ref_comm_pct, ref_comm_amt = _resolve_referring_doctor(
+        connection, referring_doctor_id, referring_doctor_name, total
+    )
 
     # Replace line items
     connection.execute("DELETE FROM lab_order_items WHERE order_id = ?", (order_id,))
@@ -398,13 +500,17 @@ def sync_order_for_patient(
         UPDATE lab_orders
         SET patient_name_snapshot = ?, patient_age_snapshot = ?, patient_gender_snapshot = ?,
             subtotal = ?, discount = ?, total = ?, paid_amount = ?, due_amount = ?,
-            sample_collected = ?, payment_mode = ?, payment_status = ?
+            sample_collected = ?, payment_mode = ?, payment_status = ?,
+            referring_doctor_id = ?, referring_doctor_name = ?,
+            referring_commission_pct = ?, referring_commission_amt = ?
         WHERE id = ?
         """,
         (
             patient_name, patient_age, patient_gender,
             str(subtotal), str(discount), str(total), str(paid), str(due), sample_val,
-            payment_mode or "Cash", actual_payment_status, order_id,
+            payment_mode or "Cash", actual_payment_status,
+            ref_doc_id, ref_doc_name, str(ref_comm_pct), str(ref_comm_amt),
+            order_id,
         ),
     )
 

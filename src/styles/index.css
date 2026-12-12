@@ -102,10 +102,10 @@ button, a, input, select, textarea {
   transition-duration: 150ms;
 }
 
-/* Force pure white background on printing */
+/* Force pure white background on printing (page size controlled per printable sheet) */
 @media print {
   @page {
-    size: A5 portrait;
+    size: auto;
     margin: 8mm;
     background: #ffffff !important;
   }

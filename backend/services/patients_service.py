@@ -1,7 +1,7 @@
 """Patient domain service: validation, normalization, and persistence.
 Keeps raw SQL encapsulated and guarantees data integrity for clinical registrations.
 """
-from .common import parse_int, utc_now
+from .common import parse_int, utc_now, local_date_range_to_utc_bounds
 
 
 def patient_to_dict(row):
@@ -47,38 +47,15 @@ def get_patient(connection, patient_id):
     ).fetchone()
 
 
-def list_patients(connection, search_query=None, limit=200):
-    """Fetch active patients ordered newest first, with optional search filtering."""
-    if search_query and search_query.strip():
-        q = f"%{search_query.strip()}%"
-        sql = """
-            SELECT * FROM patients
-            WHERE is_active = 1 AND (
-                patient_id LIKE ? OR
-                patient_name LIKE ? OR
-                patient_phone LIKE ?
-            )
-            ORDER BY id DESC
-            LIMIT ?
-        """
-        rows = connection.execute(sql, (q, q, q, limit)).fetchall()
-    else:
-        sql = """
-            SELECT * FROM patients
-            WHERE is_active = 1
-            ORDER BY id DESC
-            LIMIT ?
-        """
-        rows = connection.execute(sql, (limit,)).fetchall()
-
-    patients = [patient_to_dict(r) for r in rows]
+def _attach_patient_test_codes(connection, patients):
+    """Efficiently attach prescribed test codes and billing balance summary in 2 bulk queries."""
     if not patients:
-        return []
-
-    # Efficiently attach prescribed test codes for each patient
+        return patients
     try:
         patient_ids = [p["id"] for p in patients]
         placeholders = ",".join("?" for _ in patient_ids)
+
+        # 1. Attach prescribed test codes
         items_rows = connection.execute(
             f"""
             SELECT o.patient_record_id, i.test_code_snapshot
@@ -98,13 +75,185 @@ def list_patients(connection, search_query=None, limit=200):
             if r["test_code_snapshot"] not in tests_by_patient[pid]:
                 tests_by_patient[pid].append(r["test_code_snapshot"])
 
+        # 2. Attach billing balance summary across patient's orders
+        order_rows = connection.execute(
+            f"""
+            SELECT id, order_no, patient_record_id, total, paid_amount, due_amount, payment_mode, payment_status
+            FROM lab_orders
+            WHERE patient_record_id IN ({placeholders})
+            ORDER BY id DESC
+            """,
+            patient_ids,
+        ).fetchall()
+
+        billing_by_patient = {}
+        for r in order_rows:
+            pid = r["patient_record_id"]
+            total_val = float(r["total"] or 0)
+            p_status = (r["payment_status"] or "Paid")
+            paid_val = (
+                float(r["paid_amount"])
+                if r["paid_amount"] is not None
+                else (total_val if p_status.lower() == "paid" else 0.0)
+            )
+            due_val = (
+                float(r["due_amount"])
+                if r["due_amount"] is not None
+                else max(0.0, total_val - paid_val)
+            )
+            entry = billing_by_patient.setdefault(
+                pid,
+                {
+                    "total_amount": 0.0,
+                    "paid_amount": 0.0,
+                    "due_amount": 0.0,
+                    "payment_mode": r["payment_mode"] or "Cash",
+                    "latest_order_id": r["id"],
+                    "latest_order_no": r["order_no"] or f"R{r['id']}",
+                    "order_count": 0,
+                },
+            )
+            entry["total_amount"] += total_val
+            entry["paid_amount"] += paid_val
+            entry["due_amount"] += due_val
+            entry["order_count"] += 1
+
         for p in patients:
             p["test_codes"] = tests_by_patient.get(p["id"], [])
+            bill = billing_by_patient.get(p["id"])
+            if bill:
+                t_amt = round(bill["total_amount"], 2)
+                p_amt = round(bill["paid_amount"], 2)
+                d_amt = round(max(0.0, bill["due_amount"]), 2)
+                if t_amt <= 0 and d_amt <= 0:
+                    b_status = "Paid"
+                elif d_amt <= 0.009:
+                    b_status = "Paid"
+                elif p_amt > 0:
+                    b_status = "Partial"
+                else:
+                    b_status = "Due"
+                p["total_amount"] = t_amt
+                p["paid_amount"] = p_amt
+                p["due_amount"] = d_amt
+                p["payment_status"] = b_status
+                p["payment_mode"] = bill["payment_mode"]
+                p["latest_order_id"] = bill["latest_order_id"]
+                p["latest_order_no"] = bill["latest_order_no"]
+            else:
+                p["total_amount"] = 0.0
+                p["paid_amount"] = 0.0
+                p["due_amount"] = 0.0
+                p["payment_status"] = "No Bill"
+                p["payment_mode"] = ""
+                p["latest_order_id"] = None
+                p["latest_order_no"] = ""
     except Exception:
         for p in patients:
             p["test_codes"] = []
-
+            p.setdefault("total_amount", 0.0)
+            p.setdefault("paid_amount", 0.0)
+            p.setdefault("due_amount", 0.0)
+            p.setdefault("payment_status", "No Bill")
     return patients
+
+
+def list_patients(connection, search_query=None, limit=200):
+    """Fetch active patients ordered newest first, with optional search filtering."""
+    res = list_patients_paginated(
+        connection, search_query=search_query, page=1, limit=limit
+    )
+    return res["items"]
+
+
+def list_patients_paginated(
+    connection,
+    search_query=None,
+    date_from=None,
+    date_to=None,
+    tz_offset=330,
+    page=1,
+    limit=100,
+):
+    """Fetch paginated active patients filtered in SQL by search & local date range."""
+    where_clauses = ["is_active = 1"]
+    params = []
+
+    if search_query and search_query.strip():
+        q = f"%{search_query.strip().lower()}%"
+        where_clauses.append(
+            "(LOWER(patient_id) LIKE ? OR LOWER(patient_name) LIKE ? OR LOWER(COALESCE(patient_phone, '')) LIKE ?)"
+        )
+        params.extend([q, q, q])
+
+    start_iso, end_iso = local_date_range_to_utc_bounds(date_from, date_to, tz_offset)
+    if start_iso:
+        where_clauses.append("patient_created_at >= ?")
+        params.append(start_iso)
+    if end_iso:
+        where_clauses.append("patient_created_at <= ?")
+        params.append(end_iso)
+
+    where_sql = " AND ".join(where_clauses)
+    total_row = connection.execute(
+        f"SELECT COUNT(*) AS cnt FROM patients WHERE {where_sql}",
+        params,
+    ).fetchone()
+    total = int(total_row["cnt"]) if total_row else 0
+
+    safe_page = max(1, int(page or 1))
+    safe_limit = max(1, min(200, int(limit or 100)))
+    offset = (safe_page - 1) * safe_limit
+
+    rows = connection.execute(
+        f"SELECT * FROM patients WHERE {where_sql} ORDER BY id DESC LIMIT ? OFFSET ?",
+        [*params, safe_limit, offset],
+    ).fetchall()
+
+    patients = _attach_patient_test_codes(connection, [patient_to_dict(r) for r in rows])
+    return {
+        "items": patients,
+        "total": total,
+        "page": safe_page,
+        "limit": safe_limit,
+        "has_more": (offset + len(patients)) < total,
+    }
+
+
+def get_dashboard_summary(connection, today_date_str, tz_offset=330):
+    """Return lightweight dashboard counts and latest 6 registrations."""
+    start_iso, end_iso = local_date_range_to_utc_bounds(today_date_str, today_date_str, tz_offset)
+    agg = connection.execute(
+        """
+        SELECT
+            COUNT(*) AS total,
+            SUM(CASE WHEN LOWER(COALESCE(patient_gender, '')) = 'male' THEN 1 ELSE 0 END) AS male_count,
+            SUM(CASE WHEN LOWER(COALESCE(patient_gender, '')) = 'female' THEN 1 ELSE 0 END) AS female_count
+        FROM patients
+        WHERE is_active = 1
+        """
+    ).fetchone()
+
+    today_row = connection.execute(
+        """
+        SELECT COUNT(*) AS cnt
+        FROM patients
+        WHERE is_active = 1 AND patient_created_at >= ? AND patient_created_at <= ?
+        """,
+        (start_iso, end_iso),
+    ).fetchone()
+
+    recent_rows = connection.execute(
+        "SELECT * FROM patients WHERE is_active = 1 ORDER BY id DESC LIMIT 6"
+    ).fetchall()
+
+    return {
+        "total": int(agg["total"] or 0) if agg else 0,
+        "today": int(today_row["cnt"] or 0) if today_row else 0,
+        "male": int(agg["male_count"] or 0) if agg else 0,
+        "female": int(agg["female_count"] or 0) if agg else 0,
+        "recent_patients": [patient_to_dict(r) for r in recent_rows],
+    }
 
 
 def validate_patient_payload(data, existing=None):

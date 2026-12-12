@@ -30,6 +30,9 @@ TABLE_PK_MAP = {
     "lab_orders": "id",
     "lab_order_items": "id",
     "lab_order_subtests": "id",
+    "payments_ledger": "id",
+    "referring_doctors": "doctor_id",
+    "lab_settings": "lab_id",
 }
 
 # -----------------------------------------------------------------------------
@@ -129,6 +132,10 @@ CREATE TABLE IF NOT EXISTS lab_orders (
     verified_at TEXT,
     order_status TEXT NOT NULL DEFAULT 'Pending',
     specimens_data TEXT,
+    referring_doctor_id INTEGER,
+    referring_doctor_name TEXT,
+    referring_commission_pct NUMERIC NOT NULL DEFAULT 0,
+    referring_commission_amt NUMERIC NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     FOREIGN KEY (patient_record_id) REFERENCES patients(id)
 );
@@ -164,10 +171,39 @@ CREATE TABLE IF NOT EXISTS lab_order_subtests (
     FOREIGN KEY (order_item_id) REFERENCES lab_order_items(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS payments_ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL,
+    amount NUMERIC NOT NULL,
+    payment_mode TEXT NOT NULL DEFAULT 'Cash',
+    notes TEXT,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (order_id) REFERENCES lab_orders(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS referring_doctors (
+    doctor_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    doctor_name TEXT NOT NULL,
+    clinic_name TEXT,
+    phone TEXT,
+    commission_pct NUMERIC NOT NULL DEFAULT 0,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS lab_settings (
+    lab_id INTEGER PRIMARY KEY REFERENCES labs(lab_id) ON DELETE CASCADE,
+    report_config_json TEXT,
+    receipt_config_json TEXT,
+    updated_at TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_lab_orders_patient ON lab_orders(patient_record_id);
+CREATE INDEX IF NOT EXISTS idx_lab_orders_created ON lab_orders(created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_order_items_order ON lab_order_items(order_id);
 CREATE INDEX IF NOT EXISTS idx_order_subtests_item ON lab_order_subtests(order_item_id);
 CREATE INDEX IF NOT EXISTS idx_sub_tests_code ON sub_tests(ht_code);
+CREATE INDEX IF NOT EXISTS idx_payments_ledger_order ON payments_ledger(order_id);
 """
 
 # -----------------------------------------------------------------------------
@@ -263,6 +299,10 @@ CREATE TABLE IF NOT EXISTS lab_orders (
     verified_at VARCHAR(64),
     order_status VARCHAR(64) NOT NULL DEFAULT 'Pending',
     specimens_data TEXT,
+    referring_doctor_id INTEGER,
+    referring_doctor_name VARCHAR(255),
+    referring_commission_pct NUMERIC(5, 2) NOT NULL DEFAULT 0,
+    referring_commission_amt NUMERIC(12, 2) NOT NULL DEFAULT 0,
     created_at VARCHAR(64) NOT NULL
 );
 
@@ -294,10 +334,39 @@ CREATE TABLE IF NOT EXISTS lab_order_subtests (
     updated_at VARCHAR(64)
 );
 
+CREATE TABLE IF NOT EXISTS payments_ledger (
+    id SERIAL PRIMARY KEY,
+    order_id INTEGER NOT NULL REFERENCES lab_orders(id) ON DELETE CASCADE,
+    amount NUMERIC(12, 2) NOT NULL,
+    payment_mode VARCHAR(64) NOT NULL DEFAULT 'Cash',
+    notes TEXT,
+    created_at VARCHAR(64) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS referring_doctors (
+    doctor_id SERIAL PRIMARY KEY,
+    doctor_name VARCHAR(255) NOT NULL,
+    clinic_name VARCHAR(255),
+    phone VARCHAR(64),
+    commission_pct NUMERIC(5, 2) NOT NULL DEFAULT 0,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at VARCHAR(64) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS lab_settings (
+    lab_id INTEGER PRIMARY KEY REFERENCES labs(lab_id) ON DELETE CASCADE,
+    report_config_json TEXT,
+    receipt_config_json TEXT,
+    updated_at VARCHAR(64)
+);
+
 CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_patient ON lab_orders(patient_record_id);
+CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_created ON lab_orders(created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_due ON lab_orders(due_amount);
 CREATE INDEX IF NOT EXISTS idx_pg_order_items_order ON lab_order_items(order_id);
 CREATE INDEX IF NOT EXISTS idx_pg_order_subtests_item ON lab_order_subtests(order_item_id);
 CREATE INDEX IF NOT EXISTS idx_pg_sub_tests_code ON sub_tests(ht_code);
+CREATE INDEX IF NOT EXISTS idx_pg_payments_ledger_order ON payments_ledger(order_id);
 """
 
 
@@ -314,9 +383,14 @@ class PostgresCursorWrapper:
 
     def execute(self, sql, params=None):
         cleaned_sql = sql
-        # Translate SQLite '?' parameter placeholders to '%s' for psycopg2
+        # Translate SQLite '?' parameter placeholders to '%s' for psycopg2,
+        # escaping any literal '%' (e.g. LIKE '%cash%') first so psycopg2
+        # never misinterprets literal percent signs when params are passed.
         if "?" in cleaned_sql:
+            cleaned_sql = re.sub(r"%(?!s\b)", "%%", cleaned_sql)
             cleaned_sql = cleaned_sql.replace("?", "%s")
+        elif params is not None and "%" in cleaned_sql:
+            cleaned_sql = re.sub(r"%(?!s\b)", "%%", cleaned_sql)
 
         # Automatically capture generated primary keys on INSERT if not present
         is_insert = bool(re.match(r"^\s*INSERT\s+INTO\s+(\w+)", cleaned_sql, re.IGNORECASE))
@@ -345,7 +419,7 @@ class PostgresCursorWrapper:
         return self
 
     def executemany(self, sql, seq_of_params):
-        cleaned_sql = sql.replace("?", "%s")
+        cleaned_sql = re.sub(r"%(?!s\b)", "%%", sql).replace("?", "%s")
         self._cur.executemany(cleaned_sql, seq_of_params)
         return self
 
@@ -602,6 +676,11 @@ def init_db():
         if is_pg:
             # PostgreSQL DDL Initialization
             connection.executescript(POSTGRES_SCHEMA)
+            connection.execute("ALTER TABLE lab_orders ADD COLUMN IF NOT EXISTS referring_doctor_id INTEGER")
+            connection.execute("ALTER TABLE lab_orders ADD COLUMN IF NOT EXISTS referring_doctor_name VARCHAR(255)")
+            connection.execute("ALTER TABLE lab_orders ADD COLUMN IF NOT EXISTS referring_commission_pct NUMERIC(5, 2) NOT NULL DEFAULT 0")
+            connection.execute("ALTER TABLE lab_orders ADD COLUMN IF NOT EXISTS referring_commission_amt NUMERIC(12, 2) NOT NULL DEFAULT 0")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_ref_doc ON lab_orders(referring_doctor_id)")
             connection.execute(
                 """
                 INSERT INTO status (status_id, status)
@@ -649,6 +728,18 @@ def init_db():
             if "due_amount" not in order_cols:
                 connection.execute("ALTER TABLE lab_orders ADD COLUMN due_amount NUMERIC NOT NULL DEFAULT 0")
                 connection.execute("UPDATE lab_orders SET due_amount = total - paid_amount")
+            if "referring_doctor_id" not in order_cols:
+                connection.execute("ALTER TABLE lab_orders ADD COLUMN referring_doctor_id INTEGER")
+            if "referring_doctor_name" not in order_cols:
+                connection.execute("ALTER TABLE lab_orders ADD COLUMN referring_doctor_name TEXT")
+            if "referring_commission_pct" not in order_cols:
+                connection.execute("ALTER TABLE lab_orders ADD COLUMN referring_commission_pct NUMERIC NOT NULL DEFAULT 0")
+            if "referring_commission_amt" not in order_cols:
+                connection.execute("ALTER TABLE lab_orders ADD COLUMN referring_commission_amt NUMERIC NOT NULL DEFAULT 0")
+
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_created ON lab_orders(created_at DESC, id DESC)")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_due ON lab_orders(due_amount)")
+            connection.execute("CREATE INDEX IF NOT EXISTS idx_lab_orders_ref_doc ON lab_orders(referring_doctor_id)")
 
             # Normalize any legacy PT-XXXXXX IDs to simple P1, P2 format
             connection.execute("UPDATE patients SET patient_id = 'P' || id WHERE patient_id LIKE 'PT-%'")

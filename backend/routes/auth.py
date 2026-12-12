@@ -49,6 +49,7 @@ def login():
         session.clear()
         session["user_id"] = user["user_id"]
         session["lab_id"] = user["lab_id"]
+        session["username"] = user["username"]
         session.permanent = True  # Lasts across browser sessions
         return jsonify({
             "message": "Login successful.",

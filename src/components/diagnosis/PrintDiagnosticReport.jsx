@@ -1,15 +1,18 @@
-import { useRef, useMemo } from "react";
-import { Printer, ArrowLeft, CheckCircle2, Sliders } from "lucide-react";
-import { getReportConfig } from "../settings/reportConfig";
+import { Fragment, useRef, useMemo, useState } from "react";
+import { Printer, ArrowLeft, CheckCircle2, Sliders, AlertTriangle } from "lucide-react";
+import { getReportConfig, resolveReportInks } from "../settings/reportConfig";
 
 export default function PrintDiagnosticReport({
   order,
   facility: facilityProp,
   onBack,
   onOpenDesigner,
+  onOpenCollection,
 }) {
   const reportRef = useRef(null);
   const config = useMemo(() => getReportConfig(), []);
+  const inks = useMemo(() => resolveReportInks(config), [config]);
+  const [dueConfirmOpen, setDueConfirmOpen] = useState(false);
 
   if (!order) return null;
 
@@ -17,7 +20,8 @@ export default function PrintDiagnosticReport({
   const patient = order.patient || {};
   const items = order.items || [];
   const doctorRemarks = order.doctor_remarks || "";
-  const verifiedBy = order.verified_by || facility.pathologistTitle || "Dr. S. K. Mukherjee (MD Path)";
+  const verifiedBy =
+    order.verified_by || facility.pathologistTitle || "Dr. S. K. Mukherjee (MD Path)";
   const verifiedAt = order.verified_at
     ? new Date(order.verified_at).toLocaleString("en-IN", {
         day: "2-digit",
@@ -44,11 +48,17 @@ export default function PrintDiagnosticReport({
       })
     : "—";
 
+  const dueAmount = Number(order.due_amount || 0);
+  const hasDueWarning = dueAmount > 0.009 && config.toggles?.warnOnDueReportRelease !== false;
+
   function handlePrint() {
+    if (hasDueWarning) {
+      setDueConfirmOpen(true);
+      return;
+    }
     window.print();
   }
 
-  // Parse reference range and check if a numeric value is abnormal
   function getAbnormalFlag(value, refRange) {
     if (!value || !refRange) return null;
     const cleanVal = String(value).trim().replace(/,/g, "");
@@ -59,216 +69,351 @@ export default function PrintDiagnosticReport({
     if (rangeMatch) {
       const min = parseFloat(rangeMatch[1]);
       const max = parseFloat(rangeMatch[2]);
-      if (!Number.isNaN(min) && num < min) return { flag: "LOW", label: "LOW", color: "text-blue-700 font-bold" };
-      if (!Number.isNaN(max) && num > max) return { flag: "HIGH", label: "HIGH", color: "text-rose-700 font-bold" };
-      return { flag: "NORMAL", label: "NORMAL", color: "text-slate-500 font-medium" };
+      if (!Number.isNaN(min) && num < min) return { flag: "LOW", label: "LOW ↓" };
+      if (!Number.isNaN(max) && num > max) return { flag: "HIGH", label: "HIGH ↑" };
+      return { flag: "NORMAL", label: "Normal" };
     }
 
     const lessMatch = refRange.match(/(?:<|<=|up to)\s*([\d.]+)/i);
     if (lessMatch) {
       const max = parseFloat(lessMatch[1]);
-      if (!Number.isNaN(max) && num > max) return { flag: "HIGH", label: "HIGH", color: "text-rose-700 font-bold" };
-      return { flag: "NORMAL", label: "NORMAL", color: "text-slate-500 font-medium" };
+      if (!Number.isNaN(max) && num > max) return { flag: "HIGH", label: "HIGH ↑" };
+      return { flag: "NORMAL", label: "Normal" };
     }
 
     const greaterMatch = refRange.match(/(?:>|>=)\s*([\d.]+)/i);
     if (greaterMatch) {
       const min = parseFloat(greaterMatch[1]);
-      if (!Number.isNaN(min) && num < min) return { flag: "LOW", label: "LOW", color: "text-blue-700 font-bold" };
-      return { flag: "NORMAL", label: "NORMAL", color: "text-slate-500 font-medium" };
+      if (!Number.isNaN(min) && num < min) return { flag: "LOW", label: "LOW ↓" };
+      return { flag: "NORMAL", label: "Normal" };
     }
 
     return null;
   }
 
+  function getPositionStyle(pos = {}) {
+    const x = Number(pos.xMm || 0);
+    const y = Number(pos.yMm || 0);
+    const width = Number(pos.widthPct || 100);
+    return {
+      width: `${width}%`,
+      transform: x !== 0 || y !== 0 ? `translate(${x}mm, ${y}mm)` : undefined,
+      position: "relative",
+    };
+  }
+
   const receiptNumber = order.order_no || (order.id ? `R${order.id}` : "R1");
   const patientId = patient.patientId || (patient.id ? `P${patient.id}` : "P1");
 
-  // Section Renderers based on user's saved sectionOrder
+  const headerBlocks = (config.customBlocks || []).filter((b) => b.placement === "header");
+  const bodyBlocks = (config.customBlocks || []).filter((b) => b.placement === "body");
+  const footerBlocks = (config.customBlocks || []).filter((b) => b.placement === "footer");
+
+  function renderCustomBlock(blk) {
+    const alignClass =
+      blk.align === "center"
+        ? "text-center"
+        : blk.align === "right"
+        ? "text-right"
+        : "text-left";
+    return (
+      <div
+        key={blk.id}
+        style={{
+          ...getPositionStyle(blk),
+          fontSize: `${blk.fontSizeMm || 3.1}mm`,
+          borderColor: blk.showBorder ? "#64748b" : undefined,
+        }}
+        className={`rounded-lg px-2.5 py-1 bg-white ${alignClass} ${blk.showBorder ? "border" : ""}`}
+      >
+        <span
+          style={{ color: inks.text }}
+          className={`whitespace-pre-wrap ${blk.bold ? "font-semibold" : "font-medium"}`}
+        >
+          {blk.text}
+        </span>
+      </div>
+    );
+  }
+
   function renderSection(sectionKey) {
+    const pos = config.sectionPositions?.[sectionKey] || { xMm: 0, yMm: 0, widthPct: 100 };
+
     switch (sectionKey) {
-      case "letterhead":
+      case "letterhead": {
+        const hiddenHeader = !config.toggles.showHeader;
         return (
           <header
             key="letterhead"
-            style={{ paddingBottom: `${config.layout.headerPaddingBottomPx}px` }}
-            className={`w-full ${config.toggles.showLetterheadBorder ? "border-b-2 border-slate-900 pb-2.5" : ""}`}
+            style={{
+              ...getPositionStyle(pos),
+              paddingBottom: `${config.layout.headerPaddingBottomMm}mm`,
+              visibility: hiddenHeader ? "hidden" : "visible",
+              borderColor: config.toggles.showLetterheadBorder ? "#475569" : "transparent",
+            }}
+            className={config.toggles.showLetterheadBorder ? "border-b pb-2" : ""}
           >
             <div className="flex items-start justify-between">
               <div>
-                <h1
-                  style={{ fontSize: `${config.layout.headerFontSizePt}pt` }}
-                  className="font-black uppercase tracking-tight text-slate-900 leading-tight"
-                >
-                  {facility.name}
-                </h1>
-                <p className="text-[10px] font-bold tracking-widest uppercase text-teal-800">
-                  {facility.tagline}
-                </p>
-                <p className="text-xs text-slate-600 mt-0.5">
-                  {facility.address} · Phone: {facility.phone}
-                </p>
+                {config.toggles.showLabName && (
+                  <h1
+                    style={{ fontSize: `${config.layout.headerFontSizeMm}mm`, color: inks.text }}
+                    className="font-bold uppercase tracking-tight leading-tight"
+                  >
+                    {facility.name}
+                  </h1>
+                )}
+                {config.toggles.showLabTagline && (
+                  <p
+                    style={{ color: inks.accent }}
+                    className="text-[2.5mm] font-semibold tracking-widest uppercase mt-0.5"
+                  >
+                    {facility.tagline}
+                  </p>
+                )}
+                {config.toggles.showLabContact && (
+                  <p className="text-[2.7mm] text-slate-700 font-medium mt-0.5">
+                    {facility.address} · Phone: {facility.phone}
+                  </p>
+                )}
               </div>
-              <div className="text-right">
-                <span className="inline-block rounded border-2 border-slate-900 px-3 py-1 text-xs font-black uppercase tracking-wider text-slate-900">
-                  {facility.reportTitle || "DIAGNOSTIC REPORT"}
-                </span>
-              </div>
+              {config.toggles.showReportTitleBadge && (
+                <div className="text-right">
+                  <span
+                    style={{ borderColor: inks.accent, color: inks.accent }}
+                    className="inline-block rounded-lg border bg-white px-3 py-1 text-[2.6mm] font-bold uppercase tracking-wider"
+                  >
+                    {facility.reportTitle || "DIAGNOSTIC REPORT"}
+                  </span>
+                </div>
+              )}
             </div>
           </header>
         );
+      }
 
-      case "demographics":
+      case "demographics": {
+        const hiddenBox = !config.toggles.showDemographicsBox;
         return (
           <section
             key="demographics"
-            style={{ padding: `${config.layout.demographicsPaddingPx}px` }}
-            className="my-2 rounded border border-slate-300 bg-slate-50/70 text-xs print:bg-white print:border-slate-400"
+            style={{
+              ...getPositionStyle(pos),
+              padding: `${config.layout.demographicsPaddingMm}mm`,
+              borderColor: config.toggles.showDemographicsBorder ? "#94a3b8" : "transparent",
+              visibility: hiddenBox ? "hidden" : "visible",
+            }}
+            className={`my-2 rounded-lg bg-white text-[2.9mm] ${
+              config.toggles.showDemographicsBorder ? "border" : ""
+            }`}
           >
             <div className="grid grid-cols-4 gap-y-1.5 gap-x-4">
               <div>
-                <span className="text-slate-500 font-semibold block text-[9.5px] uppercase">Patient Name:</span>
-                <strong className="text-slate-900 text-xs font-bold truncate block">
+                <span className="text-slate-600 font-semibold block text-[2.2mm] uppercase tracking-wide">
+                  Patient Name
+                </span>
+                <strong style={{ color: inks.text }} className="font-bold truncate block">
                   {patient.honorific_title ? `${patient.honorific_title} ` : ""}
                   {patient.patient_name || "—"}
                 </strong>
               </div>
 
-              <div>
-                <span className="text-slate-500 font-semibold block text-[9.5px] uppercase">Patient ID:</span>
-                <strong className="text-slate-900 font-mono text-xs font-bold block">
-                  {patientId}
-                </strong>
-              </div>
+              {config.toggles.showPatientId && (
+                <div>
+                  <span className="text-slate-600 font-semibold block text-[2.2mm] uppercase tracking-wide">
+                    Patient ID
+                  </span>
+                  <strong style={{ color: inks.accent }} className="font-mono font-bold block">
+                    {patientId}
+                  </strong>
+                </div>
+              )}
 
               <div>
-                <span className="text-slate-500 font-semibold block text-[9.5px] uppercase">Age / Gender:</span>
-                <strong className="text-slate-900 text-xs block">
+                <span className="text-slate-600 font-semibold block text-[2.2mm] uppercase tracking-wide">
+                  Age / Gender
+                </span>
+                <strong style={{ color: inks.text }} className="font-semibold block">
                   {patient.patient_age ? `${patient.patient_age} ${patient.patient_age_type || "Y"}` : "—"} / {patient.patient_gender || "—"}
                 </strong>
               </div>
 
-              <div>
-                <span className="text-slate-500 font-semibold block text-[9.5px] uppercase">Receipt No:</span>
-                <strong className="text-slate-900 font-mono text-xs font-bold block">
-                  {receiptNumber}
-                </strong>
-              </div>
+              {config.toggles.showReceiptNo && (
+                <div>
+                  <span className="text-slate-600 font-semibold block text-[2.2mm] uppercase tracking-wide">
+                    Receipt No
+                  </span>
+                  <strong style={{ color: inks.text }} className="font-mono font-bold block">
+                    {receiptNumber}
+                  </strong>
+                </div>
+              )}
 
-              <div>
-                <span className="text-slate-500 font-semibold block text-[9.5px] uppercase">Referred By:</span>
-                <span className="text-slate-800 text-xs block truncate">Self / Dr. On Call</span>
-              </div>
+              {config.toggles.showReferredBy && (
+                <div>
+                  <span className="text-slate-600 font-semibold block text-[2.2mm] uppercase tracking-wide">
+                    Referred By
+                  </span>
+                  <span style={{ color: inks.text }} className="font-medium block truncate">
+                    {order.referring_doctor_name || "Self / Walk-in"}
+                  </span>
+                </div>
+              )}
 
-              <div>
-                <span className="text-slate-500 font-semibold block text-[9.5px] uppercase">Sample Collected:</span>
-                <span className="text-slate-800 text-xs block">{sampleDate}</span>
-              </div>
+              {config.toggles.showSampleDate && (
+                <div>
+                  <span className="text-slate-600 font-semibold block text-[2.2mm] uppercase tracking-wide">
+                    Sample Collected
+                  </span>
+                  <span style={{ color: inks.text }} className="font-medium block">
+                    {sampleDate}
+                  </span>
+                </div>
+              )}
 
-              <div>
-                <span className="text-slate-500 font-semibold block text-[9.5px] uppercase">Report Date:</span>
-                <span className="text-slate-800 text-xs block">{verifiedAt}</span>
-              </div>
+              {config.toggles.showReportDate && (
+                <div>
+                  <span className="text-slate-600 font-semibold block text-[2.2mm] uppercase tracking-wide">
+                    Report Date
+                  </span>
+                  <span style={{ color: inks.text }} className="font-medium block">
+                    {verifiedAt}
+                  </span>
+                </div>
+              )}
 
-              <div>
-                <span className="text-slate-500 font-semibold block text-[9.5px] uppercase">Status:</span>
-                <span className="inline-flex items-center gap-1 font-bold text-emerald-800 text-xs">
-                  <CheckCircle2 size={12} className="text-emerald-600" />
-                  <span>Verified</span>
-                </span>
-              </div>
+              {config.toggles.showVerifiedStatus && (
+                <div>
+                  <span className="text-slate-600 font-semibold block text-[2.2mm] uppercase tracking-wide">
+                    Status
+                  </span>
+                  <span
+                    style={{ color: inks.verified }}
+                    className="inline-flex items-center gap-1 font-bold text-[2.8mm]"
+                  >
+                    <CheckCircle2 size={11} strokeWidth={2.2} />
+                    <span>Verified</span>
+                  </span>
+                </div>
+              )}
             </div>
           </section>
         );
+      }
 
       case "investigations":
         return (
-          <main key="investigations" className="mt-1 space-y-1">
+          <main key="investigations" style={getPositionStyle(pos)} className="mt-1.5 space-y-1">
             <table
-              style={{ fontSize: `${config.layout.baseFontSizePt}pt` }}
-              className="w-full text-left border-collapse"
+              style={{ fontSize: `${config.layout.baseFontSizeMm}mm`, color: inks.text }}
+              className="w-full text-left border-collapse bg-white"
             >
               <thead>
-                <tr className="border-b-2 border-slate-900 bg-slate-100 print:bg-white text-slate-900 font-bold uppercase tracking-wider text-[10px]">
-                  <th className="py-1 px-2 w-[42%]">Investigation / Parameter</th>
-                  <th className="py-1 px-2 text-right w-[18%]">Observed Value</th>
-                  {config.toggles.showFlag && <th className="py-1 px-2 text-center w-[10%]">Flag</th>}
-                  {config.toggles.showUnit && <th className="py-1 px-2 text-center w-[12%]">Units</th>}
-                  {config.toggles.showRefInterval && <th className="py-1 px-2 text-left w-[18%]">Reference Interval</th>}
+                <tr className="border-y border-slate-500 bg-white font-bold uppercase tracking-wider text-[2.5mm] text-slate-800">
+                  <th className="py-1.5 px-2 w-[42%]">Investigation / Parameter</th>
+                  <th className="py-1.5 px-2 text-right w-[18%]">Observed Value</th>
+                  {config.toggles.showFlag && (
+                    <th className="py-1.5 px-2 text-center w-[10%]">Flag</th>
+                  )}
+                  {config.toggles.showUnit && (
+                    <th className="py-1.5 px-2 text-center w-[12%]">Units</th>
+                  )}
+                  {config.toggles.showRefInterval && (
+                    <th className="py-1.5 px-2 text-left w-[18%]">Reference Interval</th>
+                  )}
                 </tr>
               </thead>
               <tbody>
                 {items.map((item) => (
-                  <tr key={item.id} className="contents">
-                    {/* Test Panel Heading Row */}
-                    <td
-                      colSpan={5}
-                      className="bg-slate-100/90 print:bg-slate-100 py-1 px-2 font-bold uppercase tracking-wider text-[9.5px] text-teal-950 border-t border-b border-slate-300"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span>{item.ht_name}</span>
-                        {config.toggles.showDepartmentBadge && (
-                          <span className="font-mono text-[9px] text-slate-600">{item.ht_code}</span>
-                        )}
-                      </div>
-                    </td>
+                  <Fragment key={item.id}>
+                    <tr className="bg-white border-b border-slate-400">
+                      <td
+                        colSpan={5}
+                        style={{ color: inks.accent }}
+                        className="pt-2 pb-1 px-2 font-bold uppercase tracking-wider text-[2.6mm]"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span>{item.ht_name}</span>
+                          {config.toggles.showDepartmentBadge && (
+                            <span className="font-mono font-semibold text-slate-600 text-[2.4mm]">
+                              {item.ht_code}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
 
-                    {/* Sub-test Parameters Rows */}
                     {item.sub_tests && item.sub_tests.length > 0 ? (
                       item.sub_tests.map((st, idx) => {
+                        const isHeading = (st.st_type || "").toLowerCase() === "heading";
+                        if (isHeading) {
+                          return (
+                            <tr key={st.id || idx} className="border-b border-slate-200 bg-white">
+                              <td
+                                colSpan={5}
+                                style={{ color: inks.accent }}
+                                className="pt-2 pb-0.5 px-2 pl-3 font-bold uppercase tracking-wider text-[2.4mm]"
+                              >
+                                {st.st_name}
+                              </td>
+                            </tr>
+                          );
+                        }
+
                         const flagObj = getAbnormalFlag(st.result_value, st.st_ref_ranges);
                         const isHigh = flagObj?.flag === "HIGH";
                         const isLow = flagObj?.flag === "LOW";
+                        const cellPadStyle = {
+                          paddingTop: `${config.layout.tableRowPaddingMm}mm`,
+                          paddingBottom: `${config.layout.tableRowPaddingMm}mm`,
+                        };
+                        const valColor = isHigh ? inks.high : isLow ? inks.low : inks.text;
 
                         return (
                           <tr
                             key={st.id || idx}
-                            style={{
-                              paddingTop: `${config.layout.tableRowPaddingPx}px`,
-                              paddingBottom: `${config.layout.tableRowPaddingPx}px`,
-                            }}
-                            className="border-b border-slate-200/80 hover:bg-slate-50/50"
+                            style={{ borderColor: config.toggles.showTableBorders ? "#cbd5e1" : "transparent" }}
+                            className={config.toggles.showTableBorders ? "border-b" : ""}
                           >
-                            {/* Parameter Name (METHODS REMOVED FOR CLEAN SINGLE-PAGE FIT) */}
-                            <td className="py-1 px-2 text-slate-800 font-medium pl-3">
+                            <td style={cellPadStyle} className="px-2 font-medium pl-3">
                               <span>{st.st_name}</span>
                               {config.toggles.showMethod && st.st_method && (
-                                <span className="text-[9px] text-slate-400 font-normal ml-1.5">
+                                <span className="text-[2.3mm] text-slate-600 italic ml-1.5">
                                   ({st.st_method})
                                 </span>
                               )}
                             </td>
 
-                            {/* Observed Value (Clean Bold, Zero Underline!) */}
-                            <td className={`py-1 px-2 text-right font-mono text-xs ${
-                              isHigh ? "text-rose-700 font-bold" : isLow ? "text-blue-700 font-bold" : "text-slate-900 font-semibold"
-                            }`}>
+                            <td
+                              style={{ ...cellPadStyle, color: valColor }}
+                              className={`px-2 text-right font-mono ${isHigh || isLow ? "font-bold" : "font-semibold"}`}
+                            >
                               {st.result_value || "—"}
                             </td>
 
-                            {/* Flag Column */}
                             {config.toggles.showFlag && (
-                              <td className="py-1 px-2 text-center font-bold text-[9.5px]">
-                                {isHigh ? (
-                                  <span className="text-rose-700 font-black">HIGH</span>
-                                ) : isLow ? (
-                                  <span className="text-blue-700 font-black">LOW</span>
-                                ) : (
-                                  <span className="text-slate-400 font-normal">Normal</span>
-                                )}
+                              <td
+                                style={{ ...cellPadStyle, color: valColor }}
+                                className={`px-2 text-center text-[2.4mm] ${isHigh || isLow ? "font-bold" : "font-normal text-slate-600"}`}
+                              >
+                                {isHigh ? "HIGH ↑" : isLow ? "LOW ↓" : "Normal"}
                               </td>
                             )}
 
-                            {/* Units */}
                             {config.toggles.showUnit && (
-                              <td className="py-1 px-2 text-center text-slate-700 font-mono text-[10px]">
+                              <td
+                                style={cellPadStyle}
+                                className="px-2 text-center font-mono text-slate-700 text-[2.5mm]"
+                              >
                                 {st.st_unit || "—"}
                               </td>
                             )}
 
-                            {/* Reference Interval */}
                             {config.toggles.showRefInterval && (
-                              <td className="py-1 px-2 text-slate-700 font-mono text-[9.5px] whitespace-normal">
+                              <td
+                                style={cellPadStyle}
+                                className="px-2 font-mono text-slate-700 text-[2.5mm] whitespace-normal"
+                              >
                                 {st.st_ref_ranges || "—"}
                               </td>
                             )}
@@ -277,12 +422,12 @@ export default function PrintDiagnosticReport({
                       })
                     ) : (
                       <tr>
-                        <td colSpan={5} className="py-1.5 px-2 text-slate-500 italic pl-3">
+                        <td colSpan={5} className="py-1.5 px-2 text-slate-600 italic pl-3">
                           Routine investigation completed.
                         </td>
                       </tr>
                     )}
-                  </tr>
+                  </Fragment>
                 ))}
               </tbody>
             </table>
@@ -294,55 +439,76 @@ export default function PrintDiagnosticReport({
         return (
           <section
             key="remarks"
-            style={{ marginTop: `${config.layout.remarksMarginTopPx}px` }}
-            className="rounded border border-slate-300 p-2 text-xs bg-slate-50/40 print:bg-white"
+            style={{
+              ...getPositionStyle(pos),
+              marginTop: `${config.layout.remarksMarginTopMm}mm`,
+            }}
+            className="rounded-lg border border-slate-400 p-2.5 text-xs bg-white"
           >
-            <span className="font-bold uppercase tracking-wider text-[9px] text-slate-700 block mb-0.5">
-              Pathologist Interpretation & Remarks:
+            <span
+              style={{ color: inks.accent }}
+              className="font-bold uppercase tracking-wider text-[2.4mm] block mb-0.5"
+            >
+              Pathologist Interpretation & Remarks
             </span>
-            <p className="text-slate-800 leading-snug font-sans text-xs">{doctorRemarks}</p>
+            <p style={{ color: inks.text }} className="font-normal leading-snug font-sans text-[2.9mm]">
+              {doctorRemarks}
+            </p>
           </section>
         );
 
-      case "signatures":
+      case "signatures": {
+        const hiddenFooter = !config.toggles.showFooter;
         return (
           <footer
             key="signatures"
-            style={{ marginTop: `${config.layout.signaturesMarginTopPx}px` }}
-            className="pt-2 border-t border-slate-300 flex items-end justify-between text-xs text-slate-600"
+            style={{
+              ...getPositionStyle(pos),
+              marginTop: `${config.layout.signaturesMarginTopMm}mm`,
+              visibility: hiddenFooter ? "hidden" : "visible",
+              color: inks.text,
+            }}
+            className="pt-2.5 border-t border-slate-400 flex items-end justify-between text-xs bg-white"
           >
             <div>
-              <p className="font-bold text-slate-800 text-[9.5px] uppercase tracking-wider">
-                *** End of Diagnostic Examination Report ***
-              </p>
-              <p className="text-[8.5px] text-slate-500 mt-0.5">
-                Standardized single-page examination document. Verified electronically.
-              </p>
+              {config.toggles.showEndOfReportText && (
+                <>
+                  <p className="font-semibold text-[2.5mm] uppercase tracking-wider text-slate-800">
+                    *** End of Diagnostic Report ***
+                  </p>
+                  <p className="text-[2.3mm] text-slate-600 mt-0.5">
+                    Verified electronically.
+                  </p>
+                </>
+              )}
             </div>
 
             <div className="flex items-end gap-6 text-center">
               {config.toggles.showDualSignatures && (
                 <div className="w-40 space-y-0.5">
-                  <div className="border-b border-slate-400 h-5" />
-                  <p className="font-bold text-slate-800 text-[9.5px] uppercase">
+                  <div className="border-b border-slate-500 h-5" />
+                  <p className="font-bold text-[2.5mm] uppercase">
                     {facility.technologistTitle || "Medical Lab Technologist"}
                   </p>
-                  <p className="text-[8px] text-slate-400">Lab Technician</p>
+                  <p className="text-[2.2mm] text-slate-600">Lab Technician</p>
                 </div>
               )}
 
-              <div className="w-48 text-center space-y-0.5">
-                <div className="border-b border-slate-600 h-5" />
-                <p className="font-bold text-slate-900 uppercase text-[9.5px] tracking-wider">
-                  {verifiedBy}
-                </p>
-                <p className="text-[8px] text-slate-500">
-                  {facility.pathologistSubtitle || "Consultant Pathologist & Lab Director"}
-                </p>
-              </div>
+              {config.toggles.showPathologistSignature && (
+                <div className="w-48 text-center space-y-0.5">
+                  <div className="border-b border-slate-600 h-5" />
+                  <p className="font-bold uppercase text-[2.5mm] tracking-wider">
+                    {verifiedBy}
+                  </p>
+                  <p className="text-[2.2mm] text-slate-600">
+                    {facility.pathologistSubtitle || "Consultant Pathologist & Lab Director"}
+                  </p>
+                </div>
+              )}
             </div>
           </footer>
         );
+      }
 
       default:
         return null;
@@ -350,8 +516,7 @@ export default function PrintDiagnosticReport({
   }
 
   return (
-    <div className="mx-auto flex flex-col items-center space-y-3 pb-8 w-full max-w-4xl">
-      {/* Top Action Bar (Hidden in Print) */}
+    <div className="mx-auto flex flex-col items-center space-y-3 pb-8 w-full max-w-4xl print:max-w-none print:space-y-0 print:pb-0">
       <div className="w-full flex items-center justify-between print:hidden bg-white px-4 py-2.5 rounded-xl border border-slate-200 shadow-2xs">
         <button
           type="button"
@@ -385,21 +550,97 @@ export default function PrintDiagnosticReport({
         </div>
       </div>
 
-      {/* Printable Sheet — Exact 1-Page Clinical A4 Format */}
+      {/* Due-Balance Warning Banner (Non-Printable) */}
+      {hasDueWarning && (
+        <div className="w-full rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2 print:hidden">
+          <div className="flex items-center gap-2">
+            <AlertTriangle size={16} className="text-amber-600 shrink-0" />
+            <span>
+              <strong>Balance Due Warning:</strong> ₹{dueAmount.toFixed(2)} is still pending on Receipt #{receiptNumber}.
+            </span>
+          </div>
+          {onOpenCollection && (
+            <button
+              type="button"
+              onClick={onOpenCollection}
+              className="rounded-lg bg-amber-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-amber-700 cursor-pointer"
+            >
+              Settle in Collections
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Confirmation Gate Modal when printing report with Balance Due */}
+      {dueConfirmOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs print:hidden">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4">
+            <div className="flex items-start gap-3">
+              <span className="grid h-10 w-10 place-items-center rounded-xl bg-amber-100 text-amber-700 shrink-0">
+                <AlertTriangle size={20} />
+              </span>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Balance Due Before Report Release
+                </h3>
+                <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+                  Receipt <strong>#{receiptNumber}</strong> has an unpaid balance of{" "}
+                  <strong className="text-rose-700 font-mono">₹{dueAmount.toFixed(2)}</strong>.
+                  Confirm if you want to release &amp; print this report anyway.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              {onOpenCollection && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDueConfirmOpen(false);
+                    onOpenCollection();
+                  }}
+                  className="rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                >
+                  Collect Balance First
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setDueConfirmOpen(false)}
+                className="rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDueConfirmOpen(false);
+                  setTimeout(() => window.print(), 80);
+                }}
+                className="rounded-lg bg-teal-600 px-4 py-2 text-xs font-bold text-white hover:bg-teal-700 cursor-pointer"
+              >
+                Print Anyway
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div
         ref={reportRef}
         id="diagnostic-report-sheet"
         style={{
           boxSizing: "border-box",
         }}
-        className="w-full bg-white text-slate-900 border border-slate-300 p-6 sm:p-8 shadow-sm print:border-none print:shadow-none print:p-0"
+        className="w-full bg-white text-black border border-slate-300 p-6 sm:p-8 shadow-sm print:border-none print:shadow-none print:p-0"
       >
         <div className="space-y-1">
+          {headerBlocks.map((blk) => renderCustomBlock(blk))}
           {config.sectionOrder.map((key) => renderSection(key))}
+          {bodyBlocks.map((blk) => renderCustomBlock(blk))}
+          {footerBlocks.map((blk) => renderCustomBlock(blk))}
         </div>
       </div>
 
-      {/* Dynamic Print CSS derived from User's Settings */}
       <style>{`
         @page {
           size: A4 portrait;
@@ -427,7 +668,7 @@ export default function PrintDiagnosticReport({
             box-shadow: none !important;
             padding: 0 !important;
             margin: 0 !important;
-            page-break-inside: avoid !important;
+            overflow: visible !important;
           }
 
           table {

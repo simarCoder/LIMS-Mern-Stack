@@ -8,14 +8,15 @@ import {
   FileText,
   TestTube2,
 } from "lucide-react";
-import { defaultReceiptConfig } from "./receiptConfig";
+import { defaultReceiptConfig, getReceiptConfig } from "./receiptConfig";
 
 export default function PrintReceipt({
   receipt,
   onReset,
   onOpenSpecimenModal,
-  config = defaultReceiptConfig,
+  config: configProp,
 }) {
+  const config = configProp || getReceiptConfig();
   const { facility, titles, labels, footer, layout, styling } = config;
 
   // Currency formatter based on layout configuration (uses non-breaking space \u00A0 so symbol and amount never split)
@@ -86,27 +87,27 @@ export default function PrintReceipt({
       {/* ================================================================ */}
       <article
         id="patient-receipt"
-        className="w-full rounded-md border border-slate-300 bg-white shadow-xs text-slate-900 print:border-none print:shadow-none"
+        className="w-full rounded-xl border border-slate-300 bg-white shadow-xs text-slate-900 print:border-none print:shadow-none"
         style={{
           maxWidth: styling.receiptWidth,
-          padding: "8px 12px",
+          padding: "10px 14px",
           fontSize: styling.baseFontSize,
           boxSizing: "border-box",
         }}
       >
         {/* HEADER: Laboratory Branding & Contact Bar */}
         <div
-          className="border-b border-slate-900 text-center"
+          className="border-b border-slate-400 text-center"
           style={{ paddingBottom: styling.headerPaddingBottom }}
         >
           <div className="flex items-center justify-center gap-2">
             {layout.showFacilityLogo && (
-              <span className="grid h-6 w-6 place-items-center rounded bg-teal-600 text-white shrink-0 print:bg-black">
+              <span className="grid h-6 w-6 place-items-center rounded-lg bg-teal-900 text-white shrink-0 print:bg-slate-900">
                 <FlaskConical size={14} />
               </span>
             )}
             <h2
-              className="font-black uppercase tracking-tight text-slate-900"
+              className="font-bold uppercase tracking-tight text-slate-950"
               style={{ fontSize: styling.titleFontSize }}
             >
               {facility.name}
@@ -114,37 +115,37 @@ export default function PrintReceipt({
           </div>
 
           <div
-            className="mt-0.5 flex flex-wrap items-center justify-center gap-x-3 text-slate-600 font-medium"
+            className="mt-0.5 flex flex-wrap items-center justify-center gap-x-3 text-slate-700 font-medium"
             style={{ fontSize: styling.subtitleFontSize }}
           >
             {layout.showAddress && facility.address && (
               <span className="inline-flex items-center gap-1">
-                <MapPin size={11} className="text-slate-400 print:hidden" />
+                <MapPin size={11} className="text-teal-900 print:hidden" />
                 <span>{facility.address}</span>
               </span>
             )}
             {layout.showPhone && facility.phone && (
               <span className="inline-flex items-center gap-1">
-                <Phone size={11} className="text-slate-400 print:hidden" />
+                <Phone size={11} className="text-teal-900 print:hidden" />
                 <span>Ph: {facility.phone}</span>
               </span>
             )}
             {layout.showEmail && facility.email && (
               <span className="inline-flex items-center gap-1">
-                <Mail size={11} className="text-slate-400 print:hidden" />
+                <Mail size={11} className="text-teal-900 print:hidden" />
                 <span>{facility.email}</span>
               </span>
             )}
           </div>
 
-          <div className="mt-1 text-center font-bold tracking-wider text-slate-800 uppercase text-[10px]">
+          <div className="mt-1 text-center font-semibold tracking-widest text-teal-900 uppercase text-[10px]">
             {titles.receiptHeading || "RECEIPT"}
           </div>
         </div>
 
         {/* PATIENT DEMOGRAPHICS — 2 x 4 Grid System (Colon Aligned) */}
         <div
-          className="rounded border border-slate-300 bg-white"
+          className="rounded-lg border border-slate-300 bg-white"
           style={{
             marginTop: styling.sectionMarginTop,
             padding: styling.demographicsPadding,
@@ -160,7 +161,7 @@ export default function PrintReceipt({
               <span className="font-semibold text-slate-600 w-24 shrink-0">
                 {labels.receiptNo} :
               </span>
-              <span className="font-mono font-bold text-slate-900 truncate">
+              <span className="font-mono font-bold text-slate-950 truncate">
                 {receiptNumber}
               </span>
             </div>
@@ -168,7 +169,7 @@ export default function PrintReceipt({
               <span className="font-semibold text-slate-600 w-36 shrink-0">
                 {labels.bookingDate} :
               </span>
-              <span className="font-medium text-slate-800 truncate">
+              <span className="font-medium text-slate-900 truncate">
                 {receipt.created_at
                   ? new Date(receipt.created_at).toLocaleString("en-IN", {
                       day: "2-digit",
@@ -184,19 +185,19 @@ export default function PrintReceipt({
 
             {/* Row 2 */}
             <div className="flex items-baseline gap-1.5 overflow-hidden">
-              <span className="font-semibold text-slate-600 w-24 shrink-0">
+              <span className="font-extrabold text-slate-900 w-24 shrink-0">
                 {labels.patientName} :
               </span>
-              <span className="font-bold text-slate-900 truncate">
+              <span className="font-black text-black truncate">
                 {patient.honorific_title ? `${patient.honorific_title} ` : ""}
                 {patient.patient_name || "—"}
               </span>
             </div>
             <div className="flex items-baseline gap-1.5 overflow-hidden">
-              <span className="font-semibold text-slate-600 w-36 shrink-0">
+              <span className="font-extrabold text-slate-900 w-36 shrink-0">
                 {labels.ageGender} :
               </span>
-              <span className="font-medium text-slate-800 truncate">
+              <span className="font-bold text-black truncate">
                 {patient.patient_age} {patient.patient_age_type} /{" "}
                 {patient.patient_gender}
               </span>
@@ -204,18 +205,18 @@ export default function PrintReceipt({
 
             {/* Row 3 */}
             <div className="flex items-baseline gap-1.5 overflow-hidden">
-              <span className="font-semibold text-slate-600 w-24 shrink-0">
+              <span className="font-extrabold text-slate-900 w-24 shrink-0">
                 {labels.patientId} :
               </span>
-              <span className="font-mono font-bold text-teal-800 print:text-black truncate">
+              <span className="font-mono font-black text-teal-900 truncate">
                 {patient.patientId || `P${patient.id || "—"}`}
               </span>
             </div>
             <div className="flex items-baseline gap-1.5 overflow-hidden">
-              <span className="font-semibold text-slate-600 w-36 shrink-0">
+              <span className="font-extrabold text-slate-900 w-36 shrink-0">
                 {labels.sampleDate} :
               </span>
-              <span className="font-medium text-slate-800 truncate">
+              <span className="font-bold text-black truncate">
                 {receipt.sample_collected || receipt.patient?.sample_collected
                   ? receipt.created_at
                     ? new Date(receipt.created_at).toLocaleString("en-IN", {
@@ -236,15 +237,15 @@ export default function PrintReceipt({
               <span className="font-semibold text-slate-600 w-24 shrink-0">
                 {labels.referringDoctor} :
               </span>
-              <span className="font-medium text-slate-800 truncate">
-                {labels.defaultDoctor || "Self / Dr. On Call"}
+              <span className="font-semibold text-slate-900 truncate">
+                {receipt.referring_doctor_name || labels.defaultDoctor || "Self / Walk-in"}
               </span>
             </div>
             <div className="flex items-baseline gap-1.5 overflow-hidden">
-              <span className="font-semibold text-slate-600 w-36 shrink-0">
+              <span className="font-extrabold text-slate-900 w-36 shrink-0">
                 {labels.relation} :
               </span>
-              <span className="font-medium text-slate-800 truncate">
+              <span className="font-bold text-black truncate">
                 {patient.patient_relation && patient.patient_relation_name
                   ? `${patient.patient_relation}: ${patient.patient_relation_name}`
                   : "—"}
@@ -252,21 +253,21 @@ export default function PrintReceipt({
             </div>
           </div>
 
-          {/* Optional Specimen Tubes Summary */}
+          {/* Optional Sample Tubes Summary */}
           {receipt.specimens && receipt.specimens.length > 0 && (
-            <div className="mt-1.5 pt-1.5 border-t border-dashed border-slate-300 flex items-center gap-1.5 flex-wrap text-[10.5px]">
-              <span className="font-semibold text-slate-700 shrink-0">Tubes / Specimens:</span>
+            <div className="mt-1.5 pt-1.5 border-t border-slate-200 flex items-center gap-1.5 flex-wrap text-[10.5px]">
+              <span className="font-semibold text-slate-700 shrink-0">Sample Tubes:</span>
               {receipt.specimens.map((spec, sIdx) => (
                 <span
                   key={sIdx}
-                  className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 border border-slate-200 font-mono text-[9.5px] text-slate-800"
+                  className="inline-flex items-center gap-1 rounded-md bg-white px-1.5 py-0.5 border border-slate-300 font-mono font-medium text-[9.5px] text-slate-900"
                 >
                   <span
                     className="h-2 w-2 rounded-full inline-block shrink-0"
                     style={{ backgroundColor: spec.tubeDef?.capColor || "#a855f7" }}
                   />
                   <span>{spec.specimenName || spec.tube_type}</span>
-                  {spec.quantity > 1 && <span className="font-bold">x{spec.quantity}</span>}
+                  {spec.quantity > 1 && <span className="font-semibold">x{spec.quantity}</span>}
                 </span>
               ))}
             </div>
@@ -283,7 +284,7 @@ export default function PrintReceipt({
               className="w-full text-left"
               style={{ fontSize: styling.tableFontSize }}
             >
-              <thead className="border-b border-t border-slate-900 bg-slate-50 font-bold uppercase tracking-wider text-slate-800 print:bg-white">
+              <thead className="border-y border-slate-400 bg-white font-semibold uppercase tracking-wider text-slate-800">
                 <tr>
                   <th
                     className="w-10 text-center"
@@ -322,26 +323,26 @@ export default function PrintReceipt({
                 {items.map((item, idx) => (
                   <tr key={item.id || idx}>
                     <td
-                      className="text-center text-slate-500 font-mono"
+                      className="text-center text-slate-700 font-medium font-mono"
                       style={{ padding: styling.tableRowPadding }}
                     >
                       {idx + 1}
                     </td>
                     <td style={{ padding: styling.tableRowPadding }}>
-                      <span className="font-semibold text-slate-900">
+                      <span className="font-semibold text-slate-950">
                         {item.ht_name || item.name}
                       </span>
                       {layout.showSubtestCount &&
                         item.sub_tests &&
                         item.sub_tests.length > 0 && (
-                          <span className="block text-[9.5px] text-slate-500">
+                          <span className="block text-[9.5px] font-medium text-slate-600">
                             {item.sub_tests.length} parameters included
                           </span>
                         )}
                     </td>
                     {layout.showItemCode && (
                       <td
-                        className="font-mono text-xs uppercase text-slate-700"
+                        className="font-mono font-semibold text-xs uppercase text-teal-900"
                         style={{ padding: styling.tableRowPadding }}
                       >
                         {item.ht_code || item.code}
@@ -349,14 +350,14 @@ export default function PrintReceipt({
                     )}
                     {layout.showDepartmentColumn && (
                       <td
-                        className="text-slate-600"
+                        className="font-medium text-slate-700"
                         style={{ padding: styling.tableRowPadding }}
                       >
                         {item.ht_heading || item.department || "General"}
                       </td>
                     )}
                     <td
-                      className="text-right font-bold text-slate-900 font-mono"
+                      className="text-right font-semibold text-slate-950 font-mono"
                       style={{ padding: styling.tableRowPadding }}
                     >
                       {formatMoney(
@@ -370,12 +371,12 @@ export default function PrintReceipt({
           </div>
         ) : (
           <div
-            className="rounded border border-dashed border-slate-300 p-3 text-center text-slate-500"
+            className="rounded-lg border border-dashed border-slate-300 p-3 text-center text-slate-500"
             style={{ marginTop: styling.sectionMarginTop }}
           >
             <FileText size={18} className="mx-auto mb-1 text-slate-400" />
             <p className="font-semibold text-slate-800">
-              Registration Fee / Specimen Accession Slip
+              Registration & Sample Slip
             </p>
             <p className="text-[10px] text-slate-500">
               No immediate test panel billed.
@@ -398,21 +399,21 @@ export default function PrintReceipt({
               className="flex items-start justify-between gap-4 border-t border-slate-400"
               style={{
                 marginTop: styling.sectionMarginTop,
-                paddingTop: "4px",
+                paddingTop: "6px",
               }}
             >
               <div className="space-y-0.5 text-slate-700 text-[10.5px]">
                 <p>
-                  <strong>{labels.paymentMode}:</strong>{" "}
-                  <span className="font-semibold text-slate-900 print:text-black">
+                  <span className="font-semibold text-slate-600">{labels.paymentMode}:</span>{" "}
+                  <span className="font-semibold text-slate-950">
                     {receipt.payment_mode || labels.defaultPaymentMode}
                   </span>
                 </p>
                 <p>
-                  <strong>{labels.paymentStatus}:</strong>{" "}
+                  <span className="font-semibold text-slate-600">{labels.paymentStatus}:</span>{" "}
                   <span
-                    className={`font-bold print:text-black ${
-                      dueAmount > 0 ? "text-amber-800" : "text-emerald-800"
+                    className={`font-semibold ${
+                      dueAmount > 0 ? "text-red-900" : "text-emerald-950"
                     }`}
                   >
                     {dueAmount > 0
@@ -425,14 +426,14 @@ export default function PrintReceipt({
               </div>
 
               <div className="w-64 sm:w-72 space-y-0.5 text-[10.5px]">
-                <div className="flex justify-between items-center text-slate-700 gap-2">
+                <div className="flex justify-between items-center text-slate-700 font-medium gap-2">
                   <span className="whitespace-nowrap">{labels.subtotal}:</span>
-                  <span className="font-bold font-mono whitespace-nowrap">
+                  <span className="font-semibold font-mono whitespace-nowrap text-slate-900">
                     {formatMoney(receipt.subtotal)}
                   </span>
                 </div>
                 {Number(receipt.discount || 0) > 0 && (
-                  <div className="flex justify-between items-center text-emerald-700 print:text-black font-semibold gap-2">
+                  <div className="flex justify-between items-center text-emerald-950 font-medium gap-2">
                     <span className="whitespace-nowrap">{labels.discount}:</span>
                     <span className="font-mono whitespace-nowrap">
                       - {formatMoney(receipt.discount)}
@@ -440,23 +441,23 @@ export default function PrintReceipt({
                   </div>
                 )}
                 <div
-                  className="flex justify-between items-center border-t border-slate-900 pt-0.5 font-black text-slate-900 gap-2"
+                  className="flex justify-between items-center border-t border-slate-400 pt-1 font-bold text-teal-950 gap-2"
                   style={{ fontSize: styling.totalAmountFontSize }}
                 >
                   <span className="whitespace-nowrap">{labels.totalPayable}:</span>
                   <span className="font-mono whitespace-nowrap">{formatMoney(receipt.total)}</span>
                 </div>
-                <div className="flex justify-between items-center text-slate-700 gap-2 text-[10px]">
+                <div className="flex justify-between items-center text-slate-700 font-medium gap-2 text-[10px]">
                   <span className="whitespace-nowrap">Amount Paid:</span>
-                  <span className="font-bold font-mono whitespace-nowrap">
+                  <span className="font-semibold font-mono whitespace-nowrap text-slate-900">
                     {formatMoney(paidAmount)}
                   </span>
                 </div>
                 <div
-                  className={`flex justify-between items-center pt-0.5 font-bold gap-2 text-[10.5px] ${
+                  className={`flex justify-between items-center pt-0.5 font-semibold gap-2 text-[10.5px] ${
                     dueAmount > 0
-                      ? "text-rose-700 print:text-black font-black"
-                      : "text-emerald-800 print:text-black"
+                      ? "text-red-900"
+                      : "text-emerald-950"
                   }`}
                 >
                   <span className="whitespace-nowrap">Balance Due:</span>
@@ -471,7 +472,7 @@ export default function PrintReceipt({
 
         {/* FOOTER & SIGNATORY */}
         <div
-          className="flex items-end justify-between border-t border-dotted border-slate-300 pt-2 text-slate-500"
+          className="flex items-end justify-between border-t border-slate-300 pt-2 text-slate-700 font-medium"
           style={{
             marginTop: styling.sectionMarginTop,
             fontSize: styling.footerFontSize,
@@ -493,7 +494,7 @@ export default function PrintReceipt({
                 className="border-b border-slate-500"
                 style={{ height: styling.signatureLineHeight }}
               />
-              <p className="mt-0.5 font-bold uppercase tracking-wider text-slate-800 text-[9px]">
+              <p className="mt-0.5 font-semibold uppercase tracking-wider text-slate-800 text-[9px]">
                 {footer.signatureLabel}
               </p>
             </div>

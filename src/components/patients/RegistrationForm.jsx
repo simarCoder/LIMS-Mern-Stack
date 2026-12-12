@@ -61,6 +61,7 @@ export default function RegistrationForm({
   initialData = null,
   initialOrder = null,
   tests = [],
+  doctors = [],
   onSubmit,
   onCancel,
   isSaving = false,
@@ -100,6 +101,12 @@ export default function RegistrationForm({
   const [paymentMode, setPaymentMode] = useState(() =>
     initialOrder?.payment_mode || "Cash"
   );
+  const [referringDoctorId, setReferringDoctorId] = useState(() =>
+    initialOrder?.referring_doctor_id ? String(initialOrder.referring_doctor_id) : ""
+  );
+  const [referringDoctorName, setReferringDoctorName] = useState(() =>
+    initialOrder?.referring_doctor_name || ""
+  );
   const [testSearch, setTestSearch] = useState("");
   const [isTestDropdownOpen, setIsTestDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
@@ -122,6 +129,10 @@ export default function RegistrationForm({
       if (initialOrder.payment_mode) {
         setPaymentMode(initialOrder.payment_mode);
       }
+      setReferringDoctorId(
+        initialOrder.referring_doctor_id ? String(initialOrder.referring_doctor_id) : ""
+      );
+      setReferringDoctorName(initialOrder.referring_doctor_name || "");
     }
   }, [initialOrder]);
 
@@ -139,9 +150,17 @@ export default function RegistrationForm({
   const [errorMessage, setErrorMessage] = useState("");
   const [successNotice, setSuccessNotice] = useState("");
 
-  // Quick Action common tests (top 8 routine panels)
+  // Quick Action common tests (top 15 by time-decayed active usage score)
   const quickActionTests = useMemo(() => {
-    return tests.slice(0, 8);
+    return [...tests]
+      .sort((a, b) => {
+        const scoreDiff = (b.usage_score || 0) - (a.usage_score || 0);
+        if (Math.abs(scoreDiff) > 1e-6) return scoreDiff;
+        const countDiff = (b.order_count || 0) - (a.order_count || 0);
+        if (countDiff !== 0) return countDiff;
+        return (a.ht_name || "").localeCompare(b.ht_name || "");
+      })
+      .slice(0, 15);
   }, [tests]);
 
   // Autocomplete search results for test selection
@@ -201,6 +220,8 @@ export default function RegistrationForm({
     setDiscount("0");
     setPaidAmount("");
     setPaymentMode("Cash");
+    setReferringDoctorId("");
+    setReferringDoctorName("");
     setSampleCollected(false);
     setErrorMessage("");
     setSuccessNotice("");
@@ -273,6 +294,8 @@ export default function RegistrationForm({
       payment_status: paymentStatus,
       paid_amount: actualPaid,
       test_rates: customRates,
+      referring_doctor_id: referringDoctorId ? Number(referringDoctorId) : null,
+      referring_doctor_name: referringDoctorName.trim() || null,
     };
 
     try {
@@ -483,7 +506,7 @@ export default function RegistrationForm({
           </h3> */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
               {/* Phone */}
-              <div className="sm:col-span-4">
+              <div className="sm:col-span-3">
                 <label className={labelClass}>Mobile Phone</label>
                 <input
                   type="tel"
@@ -496,7 +519,7 @@ export default function RegistrationForm({
               </div>
 
               {/* Email */}
-              <div className="sm:col-span-4">
+              <div className="sm:col-span-3">
                 <label className={labelClass}>Email Address</label>
                 <input
                   type="email"
@@ -508,8 +531,31 @@ export default function RegistrationForm({
                 />
               </div>
 
+              {/* Referring Doctor */}
+              <div className="sm:col-span-3">
+                <label className={labelClass}>Referring Doctor</label>
+                <select
+                  value={referringDoctorId}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setReferringDoctorId(val);
+                    const matched = doctors.find((d) => String(d.doctor_id) === val);
+                    setReferringDoctorName(matched ? matched.doctor_name : "");
+                  }}
+                  className={inputClass}
+                >
+                  <option value="">Self</option>
+                  {doctors.map((d) => (
+                    <option key={d.doctor_id} value={d.doctor_id}>
+                      {d.doctor_name}
+                      {d.clinic_name ? ` — ${d.clinic_name}` : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               {/* Machine / Analyzer Identifier */}
-              <div className="sm:col-span-4">
+              <div className="sm:col-span-3">
                 <label className={labelClass}>Machine number</label>
                 <input
                   type="text"
@@ -588,11 +634,6 @@ export default function RegistrationForm({
                           }`}
                         >
                           <span className="uppercase">{test.ht_code}</span>
-                          {isSelected ? (
-                            <Check size={12} strokeWidth={3} />
-                          ) : (
-                            <Plus size={12} />
-                          )}
                         </button>
                       );
                     })}

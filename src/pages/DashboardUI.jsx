@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useState } from "react";
 import {
   Users,
   CalendarDays,
@@ -6,17 +6,43 @@ import {
   ArrowRight,
   TrendingUp,
   Phone,
-  Clock,
-  ShieldCheck,
   Stethoscope,
 } from "lucide-react";
+import { fetchDashboardSummary } from "../services/api";
+import {
+  getCachedDashboardSummary,
+  setCachedDashboardSummary,
+} from "../utils/limsCache";
 
 /**
  * Modern, Minimalist Laboratory Dashboard
- * Displays live patient volume, daily registrations, and recent patient activity.
+ * Uses lightweight cached summary counts + recent 6 patients instead of fetching all records.
  */
-export default function DashboardUI({ patients = [], onNavigate }) {
-  // Current date formatted in a readable format
+export default function DashboardUI({ onNavigate }) {
+  const [summary, setSummary] = useState(() => getCachedDashboardSummary());
+
+  useEffect(() => {
+    const cached = getCachedDashboardSummary();
+    if (cached) {
+      setSummary(cached);
+      return;
+    }
+    let active = true;
+    fetchDashboardSummary()
+      .then((data) => {
+        if (active && data) {
+          setSummary(data);
+          setCachedDashboardSummary(data);
+        }
+      })
+      .catch((err) => {
+        console.warn("Dashboard summary deferred:", err.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const todayFormatted = new Intl.DateTimeFormat("en-IN", {
     weekday: "short",
     day: "numeric",
@@ -24,41 +50,13 @@ export default function DashboardUI({ patients = [], onNavigate }) {
     year: "numeric",
   }).format(new Date());
 
-  // Today's date string in YYYY-MM-DD for comparison
-  const todayIso = new Date().toISOString().slice(0, 10);
-
-  // Compute live clinical metrics from real patient records
-  const metrics = useMemo(() => {
-    const totalPatients = patients.length;
-
-    // Count patients registered today
-    const registeredToday = patients.filter((p) => {
-      if (!p.patient_created_at) return false;
-      return p.patient_created_at.startsWith(todayIso);
-    }).length;
-
-    // Gender breakdown
-    const maleCount = patients.filter(
-      (p) => (p.patient_gender || "").toLowerCase() === "male"
-    ).length;
-    const femaleCount = patients.filter(
-      (p) => (p.patient_gender || "").toLowerCase() === "female"
-    ).length;
-    const othersCount = totalPatients - maleCount - femaleCount;
-
-    return {
-      total: totalPatients,
-      today: registeredToday,
-      male: maleCount,
-      female: femaleCount,
-      others: othersCount,
-    };
-  }, [patients, todayIso]);
-
-  // Recent patients list (ordered newest first, take top 6)
-  const recentPatients = useMemo(() => {
-    return [...patients].slice(0, 6);
-  }, [patients]);
+  const metrics = {
+    total: summary?.total ?? 0,
+    today: summary?.today ?? 0,
+    male: summary?.male ?? 0,
+    female: summary?.female ?? 0,
+  };
+  const recentPatients = summary?.recent_patients || [];
 
   return (
     <div className="mx-auto w-full max-w-[1600px] space-y-6">
@@ -184,7 +182,7 @@ export default function DashboardUI({ patients = [], onNavigate }) {
               <thead className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-bold uppercase tracking-wider text-slate-600">
                 <tr>
                   <th className="px-6 py-3.5">Patient Name</th>
-                  <th className="px-4 py-3.5">Accession ID</th>
+                  <th className="px-4 py-3.5">Patient ID</th>
                   <th className="px-4 py-3.5">Age / Gender</th>
                   <th className="px-4 py-3.5">Mobile Phone</th>
                   <th className="px-4 py-3.5">Registered Time</th>

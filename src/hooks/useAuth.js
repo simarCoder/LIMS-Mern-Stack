@@ -1,12 +1,37 @@
 import { useState, useEffect, useCallback } from "react";
 import { authLogin, authLogout, authMe } from "../services/api";
 
+const USER_STORAGE_KEY = "lims_user_session";
+
+function getStoredUser() {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(USER_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function setStoredUser(user) {
+  if (typeof window === "undefined") return;
+  try {
+    if (user) {
+      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+    } else {
+      localStorage.removeItem(USER_STORAGE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export function useAuth() {
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [user, setUser] = useState(getStoredUser);
+  const [loading, setLoading] = useState(() => !getStoredUser());
   const [authError, setAuthError] = useState("");
 
-  // Check existing session on application initialization
+  // Validate session on mount / background verification
   useEffect(() => {
     let active = true;
 
@@ -14,11 +39,16 @@ export function useAuth() {
       .then((data) => {
         if (active && data?.user) {
           setUser(data.user);
+          setStoredUser(data.user);
         }
       })
-      .catch(() => {
+      .catch((err) => {
         if (active) {
-          setUser(null);
+          // If server explicitly responds 401 Unauthorized, clear cached session
+          if (err?.status === 401) {
+            setUser(null);
+            setStoredUser(null);
+          }
         }
       })
       .finally(() => {
@@ -32,12 +62,23 @@ export function useAuth() {
     };
   }, []);
 
+  useEffect(() => {
+    function handleUnauthorized() {
+      setUser(null);
+      setStoredUser(null);
+      setAuthError("Your session has expired. Please sign in again.");
+    }
+    window.addEventListener("lims:unauthorized", handleUnauthorized);
+    return () => window.removeEventListener("lims:unauthorized", handleUnauthorized);
+  }, []);
+
   const login = useCallback(async (labCode, username, password) => {
     setAuthError("");
     try {
       const res = await authLogin(labCode, username, password);
       if (res?.user) {
         setUser(res.user);
+        setStoredUser(res.user);
         return res.user;
       }
       throw new Error("Login failed. No user profile returned.");
@@ -54,6 +95,7 @@ export function useAuth() {
       // Ignored during client-side logout
     } finally {
       setUser(null);
+      setStoredUser(null);
     }
   }, []);
 

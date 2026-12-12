@@ -16,6 +16,12 @@ def test_diagnosis_flow():
     print("RUNNING DIAGNOSIS MODULE INTEGRATION & SYSTEM TEST")
     print("=" * 55)
 
+    # Authenticate as admin before calling protected endpoints
+    login_res = client.post("/api/auth/login", json={
+        "lab_code": "LAB01", "username": "admin", "password": "admin123"
+    })
+    assert login_res.status_code == 200, f"Login failed: {login_res.get_json()}"
+
     # 1. Fetch diagnosis orders queue
     res = client.get("/api/diagnosis/orders")
     assert res.status_code == 200, f"Expected 200, got {res.status_code}"
@@ -45,6 +51,15 @@ def test_diagnosis_flow():
     single_order = res.get_json()
     assert single_order["id"] == order_id
     print(f"    Fetched details for Patient: {single_order.get('patient', {}).get('patient_name')}")
+
+    # 2b. Test diagnosis by patient ID
+    patient_id = single_order.get("patient", {}).get("id")
+    if patient_id:
+        p_res = client.get(f"/api/diagnosis/patient/{patient_id}")
+        assert p_res.status_code == 200
+        p_order = p_res.get_json()
+        assert p_order.get("patient", {}).get("id") == patient_id
+        print(f"    Fetched diagnosis via patient endpoint for Patient ID: {patient_id}")
 
     # 3. Batch save sub-test results
     subtests_to_update = []
