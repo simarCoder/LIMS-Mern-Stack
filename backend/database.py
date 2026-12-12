@@ -35,6 +35,8 @@ TABLE_PK_MAP = {
     "referring_doctors": "doctor_id",
     "lab_settings": "lab_id",
     "lis_ingestions": "id",
+    "test_packages": "package_id",
+    "test_package_items": "id",
 }
 
 # -----------------------------------------------------------------------------
@@ -96,7 +98,32 @@ CREATE TABLE IF NOT EXISTS head_tests (
     ht_type TEXT,
     ht_ref_ranges TEXT,
     ht_interpretation TEXT,
+    ht_specimen_type TEXT,
+    ht_sample_volume TEXT,
+    ht_tat TEXT,
+    ht_fasting_required INTEGER NOT NULL DEFAULT 0,
+    ht_notes TEXT,
     FOREIGN KEY (ht_status) REFERENCES status(status_id)
+);
+
+CREATE TABLE IF NOT EXISTS test_packages (
+    package_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pkg_code TEXT NOT NULL UNIQUE,
+    pkg_name TEXT NOT NULL,
+    pkg_description TEXT,
+    pkg_amount INTEGER NOT NULL DEFAULT 0,
+    pkg_status INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (pkg_status) REFERENCES status(status_id)
+);
+
+CREATE TABLE IF NOT EXISTS test_package_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    package_id INTEGER NOT NULL,
+    head_test_id INTEGER NOT NULL,
+    FOREIGN KEY (package_id) REFERENCES test_packages(package_id) ON DELETE CASCADE,
+    FOREIGN KEY (head_test_id) REFERENCES head_tests(head_test_id) ON DELETE CASCADE,
+    UNIQUE(package_id, head_test_id)
 );
 
 CREATE TABLE IF NOT EXISTS sub_tests (
@@ -293,7 +320,29 @@ CREATE TABLE IF NOT EXISTS head_tests (
     ht_amount INTEGER NOT NULL DEFAULT 0,
     ht_type VARCHAR(64),
     ht_ref_ranges TEXT,
-    ht_interpretation TEXT
+    ht_interpretation TEXT,
+    ht_specimen_type VARCHAR(100),
+    ht_sample_volume VARCHAR(64),
+    ht_tat VARCHAR(64),
+    ht_fasting_required INTEGER NOT NULL DEFAULT 0,
+    ht_notes TEXT
+);
+
+CREATE TABLE IF NOT EXISTS test_packages (
+    package_id SERIAL PRIMARY KEY,
+    pkg_code VARCHAR(64) NOT NULL UNIQUE,
+    pkg_name VARCHAR(255) NOT NULL,
+    pkg_description TEXT,
+    pkg_amount INTEGER NOT NULL DEFAULT 0,
+    pkg_status INTEGER NOT NULL DEFAULT 1 REFERENCES status(status_id),
+    created_at VARCHAR(64) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS test_package_items (
+    id SERIAL PRIMARY KEY,
+    package_id INTEGER NOT NULL REFERENCES test_packages(package_id) ON DELETE CASCADE,
+    head_test_id INTEGER NOT NULL REFERENCES head_tests(head_test_id) ON DELETE CASCADE,
+    UNIQUE(package_id, head_test_id)
 );
 
 CREATE TABLE IF NOT EXISTS sub_tests (
@@ -805,6 +854,360 @@ CLINICAL_CATALOG = [
     },
 ]
 
+EM200_CATALOG_TESTS = [
+    {
+        "ht_code": "HBA1C",
+        "ht_name": "HbA1c (Glycated Hemoglobin & MBG)",
+        "ht_heading": "Biochemistry",
+        "ht_status": 1,
+        "ht_amount": 450,
+        "ht_type": "Profile",
+        "ht_ref_ranges": "ADA: Normal < 5.7%, Prediabetes 5.7 - 6.4%, Diabetes >= 6.5%",
+        "ht_interpretation": "3-month average glycemic control assessment",
+        "sub_tests": [
+            ("HbA1c (Glycated Hemoglobin)", "Numeric", "%", "Turbidimetric Immunoassay", "Normal: < 5.7, Prediabetes: 5.7 - 6.4, Diabetes: >= 6.5", 1),
+            ("Mean Blood Glucose (MBG)", "Numeric", "%", "Calculated (EM200)", "70 - 126", 2),
+        ],
+    },
+    {
+        "ht_code": "IRON_PROFILE",
+        "ht_name": "Iron Profile (Serum Iron & UIBC)",
+        "ht_heading": "Biochemistry",
+        "ht_status": 1,
+        "ht_amount": 550,
+        "ht_type": "Profile",
+        "ht_ref_ranges": "Serum Iron: 50-175 ug/dL, UIBC: 110-370 ug/dL",
+        "ht_interpretation": "Evaluation of iron deficiency or iron overload states",
+        "sub_tests": [
+            ("Serum Iron", "Numeric", "ug/dL", "Ferrozine", "Male: 65 - 175, Female: 50 - 170", 1),
+            ("UIBC (Unsaturated Iron Binding Capacity)", "Numeric", "ug/dL", "Ferrozine", "110 - 370", 2),
+            ("TIBC (Total Iron Binding Capacity)", "Numeric", "ug/dL", "Calculated", "250 - 450", 3),
+        ],
+    },
+    {
+        "ht_code": "RBS",
+        "ht_name": "Random Blood Sugar (Glucose)",
+        "ht_heading": "Biochemistry",
+        "ht_status": 1,
+        "ht_amount": 80,
+        "ht_type": "Single",
+        "ht_ref_ranges": "70 - 140 mg/dL",
+        "ht_interpretation": "Random plasma glucose measurement",
+        "sub_tests": [
+            ("Random Blood Sugar", "Numeric", "mg/dL", "GOD-POD Enzymatic", "70 - 140", 1),
+        ],
+    },
+    {
+        "ht_code": "PPBS",
+        "ht_name": "Post Prandial Blood Sugar (PPBS)",
+        "ht_heading": "Biochemistry",
+        "ht_status": 1,
+        "ht_amount": 80,
+        "ht_type": "Single",
+        "ht_ref_ranges": "70 - 140 mg/dL (2h post meal)",
+        "ht_interpretation": "2-hour post-meal plasma glucose evaluation",
+        "sub_tests": [
+            ("Post Prandial Blood Sugar", "Numeric", "mg/dL", "GOD-POD Enzymatic", "70 - 140", 1),
+        ],
+    },
+    {
+        "ht_code": "CREAT",
+        "ht_name": "Serum Creatinine",
+        "ht_heading": "Biochemistry",
+        "ht_status": 1,
+        "ht_amount": 150,
+        "ht_type": "Single",
+        "ht_ref_ranges": "Male: 0.7 - 1.3 mg/dL, Female: 0.6 - 1.1 mg/dL",
+        "ht_interpretation": "Renal filtration marker",
+        "sub_tests": [
+            ("Serum Creatinine", "Numeric", "mg/dL", "Modified Jaffe", "Male: 0.7 - 1.3, Female: 0.6 - 1.1", 1),
+        ],
+    },
+    {
+        "ht_code": "UREA",
+        "ht_name": "Blood Urea",
+        "ht_heading": "Biochemistry",
+        "ht_status": 1,
+        "ht_amount": 150,
+        "ht_type": "Single",
+        "ht_ref_ranges": "15 - 45 mg/dL",
+        "ht_interpretation": "Nitrogenous waste clearance marker",
+        "sub_tests": [
+            ("Blood Urea", "Numeric", "mg/dL", "GLDH Kinetic", "15 - 45", 1),
+        ],
+    },
+    {
+        "ht_code": "URIC_ACID",
+        "ht_name": "Serum Uric Acid",
+        "ht_heading": "Biochemistry",
+        "ht_status": 1,
+        "ht_amount": 150,
+        "ht_type": "Single",
+        "ht_ref_ranges": "Male: 3.5 - 7.2 mg/dL, Female: 2.6 - 6.0 mg/dL",
+        "ht_interpretation": "Purine metabolism & gout screening",
+        "sub_tests": [
+            ("Serum Uric Acid", "Numeric", "mg/dL", "Uricase Enzymatic", "Male: 3.5 - 7.2, Female: 2.6 - 6.0", 1),
+        ],
+    },
+    {
+        "ht_code": "CALCIUM",
+        "ht_name": "Serum Calcium",
+        "ht_heading": "Biochemistry",
+        "ht_status": 1,
+        "ht_amount": 180,
+        "ht_type": "Single",
+        "ht_ref_ranges": "8.5 - 10.5 mg/dL",
+        "ht_interpretation": "Serum total calcium measurement",
+        "sub_tests": [
+            ("Serum Calcium", "Numeric", "mg/dL", "Arsenazo III", "8.5 - 10.5", 1),
+        ],
+    },
+    {
+        "ht_code": "SGOT",
+        "ht_name": "SGOT / AST",
+        "ht_heading": "Biochemistry",
+        "ht_status": 1,
+        "ht_amount": 150,
+        "ht_type": "Single",
+        "ht_ref_ranges": "5 - 40 U/L",
+        "ht_interpretation": "Aspartate aminotransferase hepatic/cardiac enzyme",
+        "sub_tests": [
+            ("SGOT / AST", "Numeric", "U/L", "UV with P5P", "5 - 40", 1),
+        ],
+    },
+    {
+        "ht_code": "SGPT",
+        "ht_name": "SGPT / ALT",
+        "ht_heading": "Biochemistry",
+        "ht_status": 1,
+        "ht_amount": 150,
+        "ht_type": "Single",
+        "ht_ref_ranges": "7 - 56 U/L",
+        "ht_interpretation": "Alanine aminotransferase hepatocellular enzyme",
+        "sub_tests": [
+            ("SGPT / ALT", "Numeric", "U/L", "UV with P5P", "7 - 56", 1),
+        ],
+    },
+    {
+        "ht_code": "ALP",
+        "ht_name": "Alkaline Phosphatase (ALP)",
+        "ht_heading": "Biochemistry",
+        "ht_status": 1,
+        "ht_amount": 150,
+        "ht_type": "Single",
+        "ht_ref_ranges": "44 - 147 U/L",
+        "ht_interpretation": "Cholestatic and bone turnover enzyme",
+        "sub_tests": [
+            ("Alkaline Phosphatase (ALP)", "Numeric", "U/L", "IFCC Kinetic", "44 - 147", 1),
+        ],
+    },
+    {
+        "ht_code": "BIL_TOTAL",
+        "ht_name": "Bilirubin (Total)",
+        "ht_heading": "Biochemistry",
+        "ht_status": 1,
+        "ht_amount": 150,
+        "ht_type": "Single",
+        "ht_ref_ranges": "0.2 - 1.2 mg/dL",
+        "ht_interpretation": "Total serum bilirubin",
+        "sub_tests": [
+            ("Bilirubin (Total)", "Numeric", "mg/dL", "Jendrassik-Grof", "0.2 - 1.2", 1),
+        ],
+    },
+    {
+        "ht_code": "BIL_DIRECT",
+        "ht_name": "Bilirubin (Direct)",
+        "ht_heading": "Biochemistry",
+        "ht_status": 1,
+        "ht_amount": 150,
+        "ht_type": "Single",
+        "ht_ref_ranges": "0.0 - 0.3 mg/dL",
+        "ht_interpretation": "Conjugated serum bilirubin",
+        "sub_tests": [
+            ("Bilirubin (Direct)", "Numeric", "mg/dL", "Diazotization", "0.0 - 0.3", 1),
+        ],
+    },
+    {
+        "ht_code": "TOTAL_PROTEIN",
+        "ht_name": "Total Protein",
+        "ht_heading": "Biochemistry",
+        "ht_status": 1,
+        "ht_amount": 150,
+        "ht_type": "Single",
+        "ht_ref_ranges": "6.4 - 8.3 g/dL",
+        "ht_interpretation": "Serum total protein concentration",
+        "sub_tests": [
+            ("Total Protein", "Numeric", "g/dL", "Biuret", "6.4 - 8.3", 1),
+        ],
+    },
+    {
+        "ht_code": "ALBUMIN",
+        "ht_name": "Serum Albumin",
+        "ht_heading": "Biochemistry",
+        "ht_status": 1,
+        "ht_amount": 150,
+        "ht_type": "Single",
+        "ht_ref_ranges": "3.5 - 5.2 g/dL",
+        "ht_interpretation": "Hepatic synthetic function & nutritional protein",
+        "sub_tests": [
+            ("Albumin", "Numeric", "g/dL", "BCG Dye Binding", "3.5 - 5.2", 1),
+        ],
+    },
+    {
+        "ht_code": "CHOL",
+        "ht_name": "Total Cholesterol",
+        "ht_heading": "Biochemistry",
+        "ht_status": 1,
+        "ht_amount": 150,
+        "ht_type": "Single",
+        "ht_ref_ranges": "Desirable: < 200 mg/dL",
+        "ht_interpretation": "Serum total cholesterol",
+        "sub_tests": [
+            ("Total Cholesterol", "Numeric", "mg/dL", "Enzymatic CHOD-PAP", "Desirable: < 200", 1),
+        ],
+    },
+    {
+        "ht_code": "TRIG",
+        "ht_name": "Triglycerides",
+        "ht_heading": "Biochemistry",
+        "ht_status": 1,
+        "ht_amount": 180,
+        "ht_type": "Single",
+        "ht_ref_ranges": "Normal: < 150 mg/dL",
+        "ht_interpretation": "Serum triglycerides",
+        "sub_tests": [
+            ("Triglycerides", "Numeric", "mg/dL", "Enzymatic GPO-PAP", "Normal: < 150", 1),
+        ],
+    },
+    {
+        "ht_code": "HDL",
+        "ht_name": "HDL Cholesterol",
+        "ht_heading": "Biochemistry",
+        "ht_status": 1,
+        "ht_amount": 200,
+        "ht_type": "Single",
+        "ht_ref_ranges": "Male: > 40 mg/dL, Female: > 50 mg/dL",
+        "ht_interpretation": "High-density lipoprotein cholesterol",
+        "sub_tests": [
+            ("HDL Cholesterol", "Numeric", "mg/dL", "Direct Enzymatic", "Male: > 40, Female: > 50", 1),
+        ],
+    },
+    {
+        "ht_code": "IRON",
+        "ht_name": "Serum Iron",
+        "ht_heading": "Biochemistry",
+        "ht_status": 1,
+        "ht_amount": 250,
+        "ht_type": "Single",
+        "ht_ref_ranges": "Male: 65 - 175 ug/dL, Female: 50 - 170 ug/dL",
+        "ht_interpretation": "Circulating serum iron level",
+        "sub_tests": [
+            ("Serum Iron", "Numeric", "ug/dL", "Ferrozine", "Male: 65 - 175, Female: 50 - 170", 1),
+        ],
+    },
+    {
+        "ht_code": "UIBC",
+        "ht_name": "UIBC (Unsaturated Iron Binding Capacity)",
+        "ht_heading": "Biochemistry",
+        "ht_status": 1,
+        "ht_amount": 300,
+        "ht_type": "Single",
+        "ht_ref_ranges": "110 - 370 ug/dL",
+        "ht_interpretation": "Reserve iron-binding capacity of transferrin",
+        "sub_tests": [
+            ("UIBC", "Numeric", "ug/dL", "Ferrozine", "110 - 370", 1),
+        ],
+    },
+]
+
+
+def ensure_em200_catalog(connection):
+    """Idempotently ensure all Erba EM200 biochemistry tests & parameters exist in head_tests/sub_tests."""
+    for item in EM200_CATALOG_TESTS:
+        existing_ht = connection.execute(
+            "SELECT head_test_id FROM head_tests WHERE UPPER(ht_code) = UPPER(?)",
+            (item["ht_code"],),
+        ).fetchone()
+        if existing_ht is None:
+            connection.execute(
+                """
+                INSERT INTO head_tests (
+                    ht_code, ht_name, ht_heading, ht_status, ht_amount,
+                    ht_type, ht_ref_ranges, ht_interpretation
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    item["ht_code"], item["ht_name"], item["ht_heading"],
+                    item["ht_status"], item["ht_amount"], item["ht_type"],
+                    item["ht_ref_ranges"], item["ht_interpretation"],
+                ),
+            )
+
+        existing_sts = connection.execute(
+            "SELECT sub_test_id, st_name, st_unit, st_ref_ranges FROM sub_tests WHERE UPPER(ht_code) = UPPER(?)",
+            (item["ht_code"],),
+        ).fetchall()
+        existing_names = {str(r["st_name"]).strip().lower() for r in existing_sts}
+
+        # Populate missing unit on existing HBA1C subtest if blank
+        if item["ht_code"] == "HBA1C":
+            for r in existing_sts:
+                if str(r["st_name"]).strip().lower() in ("hba1c", "hba1c (glycated hemoglobin)"):
+                    if not str(r["st_unit"] or "").strip():
+                        connection.execute(
+                            "UPDATE sub_tests SET st_unit = '%', st_method = COALESCE(NULLIF(st_method, ''), 'Turbidimetric Immunoassay'), st_ref_ranges = COALESCE(NULLIF(st_ref_ranges, ''), 'Normal: < 5.7, Prediabetes: 5.7 - 6.4, Diabetes: >= 6.5') WHERE sub_test_id = ?",
+                            (r["sub_test_id"],),
+                        )
+
+        for st in item["sub_tests"]:
+            if st[0].strip().lower() in existing_names:
+                continue
+            # Avoid duplicating HbA1c if already present as "HBA1C"
+            if item["ht_code"] == "HBA1C" and "hba1c" in st[0].lower() and any("hba1c" in n for n in existing_names):
+                continue
+            connection.execute(
+                """
+                INSERT INTO sub_tests (
+                    ht_code, st_name, st_type, st_unit, st_method,
+                    st_ref_ranges, st_print_seq
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (item["ht_code"], st[0], st[1], st[2], st[3], st[4], st[5]),
+            )
+
+    # Set default specimen tube types only where unset (preserves admin overrides)
+    default_tubes = {
+        "CBC": "edta",
+        "HBA1C": "edta",
+        "FBS": "fluoride",
+        "RBS": "fluoride",
+        "PPBS": "fluoride",
+        "URINE_RE": "urine",
+    }
+    rows = connection.execute(
+        "SELECT head_test_id, ht_code, ht_heading, ht_specimen_type FROM head_tests"
+    ).fetchall()
+    for r in rows:
+        if (r["ht_specimen_type"] or "").strip():
+            continue
+        code_up = (r["ht_code"] or "").strip().upper()
+        heading_lo = (r["ht_heading"] or "").strip().lower()
+        tube_id = default_tubes.get(code_up)
+        if not tube_id:
+            if "haematology" in heading_lo or "hematology" in heading_lo:
+                tube_id = "edta"
+            elif "clinical pathology" in heading_lo or "urine" in code_up.lower():
+                tube_id = "urine"
+            elif "serology" in heading_lo or "immunology" in heading_lo:
+                tube_id = "plain_serum"
+            else:
+                tube_id = "serum_sst"
+        connection.execute(
+            "UPDATE head_tests SET ht_specimen_type = ? WHERE head_test_id = ?",
+            (tube_id, r["head_test_id"]),
+        )
+
+
 
 def seed_initial_catalog(connection):
     """Seed comprehensive clinical laboratory head tests and sub-tests."""
@@ -833,6 +1236,38 @@ def seed_initial_catalog(connection):
                 (item["ht_code"], st[0], st[1], st[2], st[3], st[4], st[5]),
             )
 
+    # Set default specimen tube types only where unset (preserves admin overrides)
+    default_tubes = {
+        "CBC": "edta",
+        "HBA1C": "edta",
+        "FBS": "fluoride",
+        "RBS": "fluoride",
+        "PPBS": "fluoride",
+        "URINE_RE": "urine",
+    }
+    rows = connection.execute(
+        "SELECT head_test_id, ht_code, ht_heading, ht_specimen_type FROM head_tests"
+    ).fetchall()
+    for r in rows:
+        if (r["ht_specimen_type"] or "").strip():
+            continue
+        code_up = (r["ht_code"] or "").strip().upper()
+        heading_lo = (r["ht_heading"] or "").strip().lower()
+        tube_id = default_tubes.get(code_up)
+        if not tube_id:
+            if "haematology" in heading_lo or "hematology" in heading_lo:
+                tube_id = "edta"
+            elif "clinical pathology" in heading_lo or "urine" in code_up.lower():
+                tube_id = "urine"
+            elif "serology" in heading_lo or "immunology" in heading_lo:
+                tube_id = "plain_serum"
+            else:
+                tube_id = "serum_sst"
+        connection.execute(
+            "UPDATE head_tests SET ht_specimen_type = ? WHERE head_test_id = ?",
+            (tube_id, r["head_test_id"]),
+        )
+
 
 def init_db():
     """Create missing tables, seed initial records, and auto-migrate schema additions."""
@@ -847,6 +1282,11 @@ def init_db():
             connection.execute("ALTER TABLE lab_orders ADD COLUMN IF NOT EXISTS referring_doctor_name VARCHAR(255)")
             connection.execute("ALTER TABLE lab_orders ADD COLUMN IF NOT EXISTS referring_commission_pct NUMERIC(5, 2) NOT NULL DEFAULT 0")
             connection.execute("ALTER TABLE lab_orders ADD COLUMN IF NOT EXISTS referring_commission_amt NUMERIC(12, 2) NOT NULL DEFAULT 0")
+            connection.execute("ALTER TABLE head_tests ADD COLUMN IF NOT EXISTS ht_specimen_type VARCHAR(100)")
+            connection.execute("ALTER TABLE head_tests ADD COLUMN IF NOT EXISTS ht_sample_volume VARCHAR(64)")
+            connection.execute("ALTER TABLE head_tests ADD COLUMN IF NOT EXISTS ht_tat VARCHAR(64)")
+            connection.execute("ALTER TABLE head_tests ADD COLUMN IF NOT EXISTS ht_fasting_required INTEGER NOT NULL DEFAULT 0")
+            connection.execute("ALTER TABLE head_tests ADD COLUMN IF NOT EXISTS ht_notes TEXT")
             connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_ref_doc ON lab_orders(referring_doctor_id)")
             connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_sample_created ON lab_orders(sample_collected, created_at DESC, id DESC)")
             connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_status_created ON lab_orders(order_status, created_at DESC, id DESC)")
@@ -913,6 +1353,18 @@ def init_db():
             if "referring_commission_amt" not in order_cols:
                 connection.execute("ALTER TABLE lab_orders ADD COLUMN referring_commission_amt NUMERIC NOT NULL DEFAULT 0")
 
+            ht_cols = [row["name"] for row in connection.execute("PRAGMA table_info(head_tests)").fetchall()]
+            if "ht_specimen_type" not in ht_cols:
+                connection.execute("ALTER TABLE head_tests ADD COLUMN ht_specimen_type TEXT")
+            if "ht_sample_volume" not in ht_cols:
+                connection.execute("ALTER TABLE head_tests ADD COLUMN ht_sample_volume TEXT")
+            if "ht_tat" not in ht_cols:
+                connection.execute("ALTER TABLE head_tests ADD COLUMN ht_tat TEXT")
+            if "ht_fasting_required" not in ht_cols:
+                connection.execute("ALTER TABLE head_tests ADD COLUMN ht_fasting_required INTEGER NOT NULL DEFAULT 0")
+            if "ht_notes" not in ht_cols:
+                connection.execute("ALTER TABLE head_tests ADD COLUMN ht_notes TEXT")
+
             connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_created ON lab_orders(created_at DESC, id DESC)")
             connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_due ON lab_orders(due_amount)")
             connection.execute("CREATE INDEX IF NOT EXISTS idx_lab_orders_ref_doc ON lab_orders(referring_doctor_id)")
@@ -936,6 +1388,7 @@ def init_db():
         test_count = connection.execute("SELECT COUNT(*) AS c FROM head_tests").fetchone()["c"]
         if test_count == 0:
             seed_initial_catalog(connection)
+        ensure_em200_catalog(connection)
 
         # Seed initial lab and default roles if empty
         lab_count = connection.execute("SELECT COUNT(*) AS c FROM labs").fetchone()["c"]

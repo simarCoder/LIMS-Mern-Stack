@@ -78,6 +78,18 @@ export function parseRoute(rawUrl = (typeof window !== "undefined" ? window.loca
     return { ...baseRoute, page: "Diagnosis", sub: "list", id: null, patientId: null, path: "/diagnosis" };
   }
 
+  if (first === "tests") {
+    const sub = segments[1] === "packages" ? "packages" : "tests";
+    return {
+      ...baseRoute,
+      page: "Tests",
+      sub,
+      id: null,
+      patientId: null,
+      path: sub === "packages" ? "/tests/packages" : "/tests",
+    };
+  }
+
   if (first === "settings") {
     return {
       ...baseRoute,

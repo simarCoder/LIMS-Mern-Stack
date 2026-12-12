@@ -15,7 +15,7 @@ import { Microscope } from "lucide-react";
 
 const DashboardUI = lazy(() => import("./pages/DashboardUI.jsx"));
 const PatientsPage = lazy(() => import("./pages/PatientsPage.jsx"));
-const Tests = lazy(() => import("./components/Tests.jsx"));
+const TestsPage = lazy(() => import("./pages/TestsPage.jsx"));
 const Diagnosis = lazy(() => import("./components/Diagnosis.jsx"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage.jsx"));
 const CollectionPage = lazy(() => import("./pages/CollectionPage.jsx"));
@@ -136,7 +136,7 @@ export default function App() {
           />
         );
       case "Tests":
-        return <Tests user={user} />;
+        return <TestsPage route={route} navigateTo={navigateTo} user={user} />;
       case "Diagnosis":
         return <Diagnosis route={route} navigateTo={navigateTo} user={user} />;
       case "Settings":

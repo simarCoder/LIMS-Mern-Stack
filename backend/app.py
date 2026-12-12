@@ -21,6 +21,7 @@ from routes.diagnosis import bp as diagnosis_bp
 from routes.doctors import bp as doctors_bp
 from routes.settings import bp as settings_bp
 from routes.lis import bp as lis_bp
+from routes.packages import bp as packages_bp
 
 
 def _build_cors_origins(is_prod):
@@ -153,7 +154,7 @@ def create_app():
     if not is_reloader_parent:
         init_database(app)
     for blueprint in (
-        health_bp, auth_bp, patients_bp, tests_bp,
+        health_bp, auth_bp, patients_bp, tests_bp, packages_bp,
         registrations_bp, orders_bp, diagnosis_bp,
         doctors_bp, settings_bp, lis_bp,
     ):

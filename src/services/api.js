@@ -266,6 +266,26 @@ export const deleteTest = (testId) =>
     method: "DELETE",
   });
 
+export const fetchPackages = (all = true) =>
+  request(`/api/packages${all ? "?all=1" : ""}`);
+
+export const createPackage = (data) =>
+  request("/api/packages", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const updatePackage = (packageId, data) =>
+  request(`/api/packages/${packageId}`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+
+export const deletePackage = (packageId) =>
+  request(`/api/packages/${packageId}`, {
+    method: "DELETE",
+  });
+
 // ==========================================
 // Diagnosis & Reporting API
 // ==========================================

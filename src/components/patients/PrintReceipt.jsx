@@ -33,8 +33,7 @@ export default function PrintReceipt({
 
   // Normalized Receipt Number (e.g. R1, R2, R1203)
   const receiptNumber =
-    receipt.order_no ||
-    (receipt.id ? `R${receipt.id}` : "R1");
+    receipt.order_no || (receipt.id ? `R${receipt.id}` : "R1");
 
   return (
     <div className="mx-auto flex flex-col items-center space-y-3 pb-8">
@@ -238,7 +237,9 @@ export default function PrintReceipt({
                 {labels.referringDoctor} :
               </span>
               <span className="font-semibold text-slate-900 truncate">
-                {receipt.referring_doctor_name || labels.defaultDoctor || "Self / Walk-in"}
+                {receipt.referring_doctor_name ||
+                  labels.defaultDoctor ||
+                  "Self / Walk-in"}
               </span>
             </div>
             <div className="flex items-baseline gap-1.5 overflow-hidden">
@@ -256,7 +257,9 @@ export default function PrintReceipt({
           {/* Optional Sample Tubes Summary */}
           {receipt.specimens && receipt.specimens.length > 0 && (
             <div className="mt-1.5 pt-1.5 border-t border-slate-200 flex items-center gap-1.5 flex-wrap text-[10.5px]">
-              <span className="font-semibold text-slate-700 shrink-0">Sample Tubes:</span>
+              <span className="font-semibold text-slate-700 shrink-0">
+                Sample Tubes:
+              </span>
               {receipt.specimens.map((spec, sIdx) => (
                 <span
                   key={sIdx}
@@ -264,10 +267,14 @@ export default function PrintReceipt({
                 >
                   <span
                     className="h-2 w-2 rounded-full inline-block shrink-0"
-                    style={{ backgroundColor: spec.tubeDef?.capColor || "#a855f7" }}
+                    style={{
+                      backgroundColor: spec.tubeDef?.capColor || "#a855f7",
+                    }}
                   />
                   <span>{spec.specimenName || spec.tube_type}</span>
-                  {spec.quantity > 1 && <span className="font-semibold">x{spec.quantity}</span>}
+                  {spec.quantity > 1 && (
+                    <span className="font-semibold">x{spec.quantity}</span>
+                  )}
                 </span>
               ))}
             </div>
@@ -385,90 +392,105 @@ export default function PrintReceipt({
         )}
 
         {/* FINANCIAL SUMMARY */}
-        {hasItems && (() => {
-          const totalAmount = Number(receipt.total || 0);
-          const paidAmount = receipt.paid_amount !== undefined
-            ? Number(receipt.paid_amount)
-            : (receipt.payment_status === "Paid" ? totalAmount : 0);
-          const dueAmount = receipt.due_amount !== undefined
-            ? Number(receipt.due_amount)
-            : Math.max(0, totalAmount - paidAmount);
+        {hasItems &&
+          (() => {
+            const totalAmount = Number(receipt.total || 0);
+            const paidAmount =
+              receipt.paid_amount !== undefined
+                ? Number(receipt.paid_amount)
+                : receipt.payment_status === "Paid"
+                  ? totalAmount
+                  : 0;
+            const dueAmount =
+              receipt.due_amount !== undefined
+                ? Number(receipt.due_amount)
+                : Math.max(0, totalAmount - paidAmount);
 
-          return (
-            <div
-              className="flex items-start justify-between gap-4 border-t border-slate-400"
-              style={{
-                marginTop: styling.sectionMarginTop,
-                paddingTop: "6px",
-              }}
-            >
-              <div className="space-y-0.5 text-slate-700 text-[10.5px]">
-                <p>
-                  <span className="font-semibold text-slate-600">{labels.paymentMode}:</span>{" "}
-                  <span className="font-semibold text-slate-950">
-                    {receipt.payment_mode || labels.defaultPaymentMode}
-                  </span>
-                </p>
-                <p>
-                  <span className="font-semibold text-slate-600">{labels.paymentStatus}:</span>{" "}
-                  <span
-                    className={`font-semibold ${
+            return (
+              <div
+                className="flex items-start justify-between gap-4 border-t border-slate-400"
+                style={{
+                  marginTop: styling.sectionMarginTop,
+                  paddingTop: "6px",
+                }}
+              >
+                <div className="space-y-0.5 text-slate-700 text-[10.5px]">
+                  <p>
+                    <span className="font-semibold text-slate-600">
+                      {labels.paymentMode}:
+                    </span>{" "}
+                    <span className="font-semibold text-slate-950">
+                      {receipt.payment_mode || labels.defaultPaymentMode}
+                    </span>
+                  </p>
+                  <p>
+                    <span className="font-semibold text-slate-600">
+                      {labels.paymentStatus}:
+                    </span>{" "}
+                    <span
+                      className={`font-semibold ${
+                        dueAmount > 0 ? "text-red-900" : "text-emerald-950"
+                      }`}
+                    >
+                      {dueAmount > 0
+                        ? paidAmount > 0
+                          ? "PARTIAL / BALANCE DUE"
+                          : "PENDING / DUE"
+                        : receipt.payment_status || labels.statusPaid}
+                    </span>
+                  </p>
+                </div>
+
+                <div className="w-64 sm:w-72 space-y-0.5 text-[10.5px]">
+                  <div className="flex justify-between items-center text-slate-700 font-medium gap-2">
+                    <span className="whitespace-nowrap">
+                      {labels.subtotal}:
+                    </span>
+                    <span className="font-semibold font-mono whitespace-nowrap text-slate-900">
+                      {formatMoney(receipt.subtotal)}
+                    </span>
+                  </div>
+                  {Number(receipt.discount || 0) > 0 && (
+                    <div className="flex justify-between items-center text-emerald-950 font-medium gap-2">
+                      <span className="whitespace-nowrap">
+                        {labels.discount}:
+                      </span>
+                      <span className="font-mono whitespace-nowrap">
+                        - {formatMoney(receipt.discount)}
+                      </span>
+                    </div>
+                  )}
+                  <div
+                    className="flex justify-between items-center border-t border-slate-400 pt-1 font-bold text-teal-950 gap-2"
+                    style={{ fontSize: styling.totalAmountFontSize }}
+                  >
+                    <span className="whitespace-nowrap">
+                      {labels.totalPayable}:
+                    </span>
+                    <span className="font-mono whitespace-nowrap">
+                      {formatMoney(receipt.total)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center text-slate-700 font-medium gap-2 text-[10px]">
+                    <span className="whitespace-nowrap">Amount Paid:</span>
+                    <span className="font-semibold font-mono whitespace-nowrap text-slate-900">
+                      {formatMoney(paidAmount)}
+                    </span>
+                  </div>
+                  <div
+                    className={`flex justify-between items-center pt-0.5 font-semibold gap-2 text-[10.5px] ${
                       dueAmount > 0 ? "text-red-900" : "text-emerald-950"
                     }`}
                   >
-                    {dueAmount > 0
-                      ? paidAmount > 0
-                        ? "PARTIAL / BALANCE DUE"
-                        : "PENDING / DUE"
-                      : (receipt.payment_status || labels.statusPaid)}
-                  </span>
-                </p>
-              </div>
-
-              <div className="w-64 sm:w-72 space-y-0.5 text-[10.5px]">
-                <div className="flex justify-between items-center text-slate-700 font-medium gap-2">
-                  <span className="whitespace-nowrap">{labels.subtotal}:</span>
-                  <span className="font-semibold font-mono whitespace-nowrap text-slate-900">
-                    {formatMoney(receipt.subtotal)}
-                  </span>
-                </div>
-                {Number(receipt.discount || 0) > 0 && (
-                  <div className="flex justify-between items-center text-emerald-950 font-medium gap-2">
-                    <span className="whitespace-nowrap">{labels.discount}:</span>
+                    <span className="whitespace-nowrap">Balance Due:</span>
                     <span className="font-mono whitespace-nowrap">
-                      - {formatMoney(receipt.discount)}
+                      {dueAmount > 0 ? formatMoney(dueAmount) : "0 (PAID)"}
                     </span>
                   </div>
-                )}
-                <div
-                  className="flex justify-between items-center border-t border-slate-400 pt-1 font-bold text-teal-950 gap-2"
-                  style={{ fontSize: styling.totalAmountFontSize }}
-                >
-                  <span className="whitespace-nowrap">{labels.totalPayable}:</span>
-                  <span className="font-mono whitespace-nowrap">{formatMoney(receipt.total)}</span>
-                </div>
-                <div className="flex justify-between items-center text-slate-700 font-medium gap-2 text-[10px]">
-                  <span className="whitespace-nowrap">Amount Paid:</span>
-                  <span className="font-semibold font-mono whitespace-nowrap text-slate-900">
-                    {formatMoney(paidAmount)}
-                  </span>
-                </div>
-                <div
-                  className={`flex justify-between items-center pt-0.5 font-semibold gap-2 text-[10.5px] ${
-                    dueAmount > 0
-                      ? "text-red-900"
-                      : "text-emerald-950"
-                  }`}
-                >
-                  <span className="whitespace-nowrap">Balance Due:</span>
-                  <span className="font-mono whitespace-nowrap">
-                    {dueAmount > 0 ? formatMoney(dueAmount) : "NIL (PAID)"}
-                  </span>
                 </div>
               </div>
-            </div>
-          );
-        })()}
+            );
+          })()}
 
         {/* FOOTER & SIGNATORY */}
         <div

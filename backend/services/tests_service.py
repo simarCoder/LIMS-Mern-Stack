@@ -101,6 +101,11 @@ def tests_to_dicts(connection, test_rows):
             "ht_type": test_row["ht_type"] or "",
             "ht_ref_ranges": test_row["ht_ref_ranges"] or "",
             "ht_interpretation": test_row["ht_interpretation"] or "",
+            "ht_specimen_type": test_row.get("ht_specimen_type") or "" if isinstance(test_row, dict) else (test_row["ht_specimen_type"] if "ht_specimen_type" in test_row.keys() else "") or "",
+            "ht_sample_volume": test_row.get("ht_sample_volume") or "" if isinstance(test_row, dict) else (test_row["ht_sample_volume"] if "ht_sample_volume" in test_row.keys() else "") or "",
+            "ht_tat": test_row.get("ht_tat") or "" if isinstance(test_row, dict) else (test_row["ht_tat"] if "ht_tat" in test_row.keys() else "") or "",
+            "ht_fasting_required": bool(test_row.get("ht_fasting_required") if isinstance(test_row, dict) else (test_row["ht_fasting_required"] if "ht_fasting_required" in test_row.keys() else 0)),
+            "ht_notes": test_row.get("ht_notes") or "" if isinstance(test_row, dict) else (test_row["ht_notes"] if "ht_notes" in test_row.keys() else "") or "",
             "sub_tests": subs_by_code.get(test_row["ht_code"], []),
         }
         for test_row in test_rows
@@ -182,6 +187,10 @@ def validate_test_payload(connection, data, existing=None):
             raise ValueError("Every sub-test must have a name.")
 
     # --- Build cleaned values dict ---
+    fasting_raw = data.get(
+        "ht_fasting_required",
+        existing["ht_fasting_required"] if existing and "ht_fasting_required" in existing.keys() else 0,
+    )
     values = {
         "ht_name":           name.strip(),
         "ht_heading":        (data.get("ht_heading") or "").strip() or None,
@@ -190,6 +199,11 @@ def validate_test_payload(connection, data, existing=None):
         "ht_type":           (data.get("ht_type") or "").strip() or None,
         "ht_ref_ranges":     (data.get("ht_ref_ranges") or "").strip() or None,
         "ht_interpretation": (data.get("ht_interpretation") or "").strip() or None,
+        "ht_specimen_type":  (data.get("ht_specimen_type") or "").strip() or None,
+        "ht_sample_volume":  (data.get("ht_sample_volume") or "").strip() or None,
+        "ht_tat":            (data.get("ht_tat") or "").strip() or None,
+        "ht_fasting_required": 1 if bool(fasting_raw) else 0,
+        "ht_notes":          (data.get("ht_notes") or "").strip() or None,
     }
 
     # Normalise test code to uppercase

@@ -68,6 +68,7 @@ export default function RegistrationForm({
   initialData = null,
   initialOrder = null,
   tests = [],
+  packages = [],
   doctors = [],
   onSubmit,
   onCancel,
@@ -618,6 +619,57 @@ export default function RegistrationForm({
                   </button>
                 )}
               </div>
+
+              {/* Health Packages Quick-Apply */}
+              {packages.length > 0 && (
+                <div>
+                  <div className="flex items-center gap-1.5 mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <Sparkles size={13} className="text-teal-600" />
+                    <span>Apply Health Package:</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {packages.map((pkg) => {
+                      const pkgTestIds = Array.isArray(pkg.test_ids) ? pkg.test_ids : [];
+                      const allIncluded =
+                        pkgTestIds.length > 0 &&
+                        pkgTestIds.every((id) => selectedTests.includes(id));
+                      return (
+                        <button
+                          key={pkg.package_id}
+                          type="button"
+                          onClick={() => {
+                            if (allIncluded) {
+                              setSelectedTests((prev) =>
+                                prev.filter((id) => !pkgTestIds.includes(id)),
+                              );
+                            } else {
+                              setSelectedTests((prev) =>
+                                Array.from(new Set([...prev, ...pkgTestIds])),
+                              );
+                              if (pkg.savings > 0) {
+                                setDiscount((prev) =>
+                                  String(Math.max(Number(prev || 0), Number(pkg.savings || 0))),
+                                );
+                              }
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold transition cursor-pointer ${
+                            allIncluded
+                              ? "border-teal-600 bg-teal-600 text-white shadow-2xs"
+                              : "border-teal-200 bg-teal-50/70 text-teal-900 hover:bg-teal-100"
+                          }`}
+                          title={pkg.pkg_description || pkg.pkg_name}
+                        >
+                          <span>{pkg.pkg_name}</span>
+                          <span className="font-mono text-[10px] opacity-85">
+                            ₹{Number(pkg.pkg_amount || 0)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Quick Action Shortcuts (Compact, smaller styling) */}
               {quickActionTests.length > 0 && (

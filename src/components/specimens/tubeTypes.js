@@ -276,24 +276,55 @@ export function ensureSpecimensHaveBarcodes(specimens = [], order = null) {
 }
 
 /**
+ * Resolve a tube definition from a configured ht_specimen_type ID or custom label.
+ */
+export function getTubeById(specimenType) {
+  const raw = (specimenType || "").trim();
+  if (!raw) return null;
+  const exact = TUBES_CATALOG.find((t) => t.id === raw);
+  if (exact) return exact;
+  if (raw.startsWith("custom:")) {
+    const customLabel = raw.slice(7).trim() || "Custom Tube";
+    return {
+      id: raw,
+      name: customLabel,
+      displayName: customLabel,
+      capColor: "#0d9488",
+      capAccent: "#0f766e",
+      capLabel: "CUSTOM",
+      liquidColor: "#0d9488",
+      hasGel: false,
+      additive: customLabel,
+      department: "Custom",
+      defaultSite: "Left Arm",
+      defaultTemp: "Room Temp (20-25°C)",
+      matchKeywords: [],
+    };
+  }
+  return null;
+}
+
+/**
  * Automatically maps a list of prescribed laboratory tests to required specimen tubes.
+ * Respects per-test `ht_specimen_type` configuration first, then falls back to keyword matching.
  */
 export function mapTestsToSpecimens(testItems = [], order = null) {
   const tubesMap = new Map();
 
   for (const item of testItems) {
-    const code = (item.ht_code || item.code || "").toLowerCase();
-    const name = (item.ht_name || item.name || "").toLowerCase();
-    const heading = (item.ht_heading || item.department || "").toLowerCase();
-    const combined = `${code} ${name} ${heading}`;
+    let matchedDef = getTubeById(item.ht_specimen_type || item.specimen_type);
 
-    let matchedDef = null;
+    if (!matchedDef) {
+      const code = (item.ht_code || item.code || "").toLowerCase();
+      const name = (item.ht_name || item.name || "").toLowerCase();
+      const heading = (item.ht_heading || item.department || "").toLowerCase();
+      const combined = `${code} ${name} ${heading}`;
 
-    // Check keyword matches against catalog
-    for (const tubeDef of TUBES_CATALOG) {
-      if (tubeDef.matchKeywords.some((kw) => combined.includes(kw))) {
-        matchedDef = tubeDef;
-        break;
+      for (const tubeDef of TUBES_CATALOG) {
+        if (tubeDef.matchKeywords.some((kw) => combined.includes(kw))) {
+          matchedDef = tubeDef;
+          break;
+        }
       }
     }
 

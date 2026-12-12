@@ -19,6 +19,7 @@ import {
   fetchDiagnosisByPatient,
   updateOrderSpecimens,
   fetchDoctors,
+  fetchPackages,
 } from "../services/api";
 import {
   BATCH_LIMIT,
@@ -52,6 +53,7 @@ export default function PatientsPage({
   });
 
   const [tests, setTests] = useState(() => getCachedTestCatalog() || []);
+  const [packages, setPackages] = useState([]);
   const [doctors, setDoctors] = useState([]);
   const [receipt, setReceipt] = useState(null);
   const [editingOrder, setEditingOrder] = useState(null);
@@ -154,6 +156,14 @@ export default function PatientsPage({
       .then((docList) => {
         if (active && Array.isArray(docList)) {
           setDoctors(docList);
+        }
+      })
+      .catch(() => {});
+
+    fetchPackages(false)
+      .then((pkgList) => {
+        if (active && Array.isArray(pkgList)) {
+          setPackages(pkgList);
         }
       })
       .catch(() => {});
@@ -680,6 +690,7 @@ export default function PatientsPage({
           initialData={editingPatient}
           initialOrder={editingOrder}
           tests={tests}
+          packages={packages}
           doctors={doctors}
           onSubmit={handlePatientSubmit}
           onCancel={cancelForm}

@@ -15,7 +15,9 @@ import {
   ArrowUp,
   ArrowDown,
   Heading,
+  TestTube2,
 } from "lucide-react";
+import { TUBES_CATALOG, getTubeById } from "./specimens/tubeTypes";
 import { useFeedback } from "../hooks/useFeedback";
 import FeedbackBanner from "./common/FeedbackBanner";
 import {
@@ -76,6 +78,12 @@ function createBlankHeadTest(defaultStatusId = 1) {
     ht_status_id: defaultStatusId,
     ht_ref_ranges: "",
     ht_interpretation: "",
+    ht_specimen_type: "serum_sst",
+    custom_tube_label: "",
+    ht_sample_volume: "",
+    ht_tat: "",
+    ht_fasting_required: false,
+    ht_notes: "",
     sub_tests: [createBlankSubTest(1)],
   };
 }
@@ -84,10 +92,10 @@ const inputClass =
   "w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none focus:ring-1 focus:ring-teal-600";
 const labelClass = "block text-[11px] font-bold uppercase tracking-wider text-slate-700 mb-1";
 
-export default function Tests({ user }) {
-  const [tests, setTests] = useState([]);
-  const [statuses, setStatuses] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+export default function Tests({ user, externalTests, externalStatuses, onExternalReload }) {
+  const [tests, setTests] = useState(() => externalTests || []);
+  const [statuses, setStatuses] = useState(() => externalStatuses || []);
+  const [isLoading, setIsLoading] = useState(!externalTests);
 
   // Form state
   const [form, setForm] = useState(() => createBlankHeadTest(1));
@@ -120,8 +128,26 @@ export default function Tests({ user }) {
     return role === "developer" || role === "admin";
   }, [form.head_test_id, user?.role]);
 
+  // Sync external props when rendered inside TestsPage
+  useEffect(() => {
+    if (Array.isArray(externalTests)) {
+      setTests(externalTests);
+      setIsLoading(false);
+    }
+  }, [externalTests]);
+
+  useEffect(() => {
+    if (Array.isArray(externalStatuses)) {
+      setStatuses(externalStatuses);
+    }
+  }, [externalStatuses]);
+
   // Load catalog and statuses from API
   const loadCatalog = useCallback(async () => {
+    if (onExternalReload) {
+      await onExternalReload();
+      return;
+    }
     setIsLoading(true);
     try {
       const [testData, statusData] = await Promise.all([
@@ -145,6 +171,7 @@ export default function Tests({ user }) {
   }, []);
 
   useEffect(() => {
+    if (externalTests) return undefined;
     let active = true;
     Promise.all([fetchTestCatalog(true), fetchStatuses()])
       .then(([testData, statusData]) => {
@@ -338,6 +365,8 @@ export default function Tests({ user }) {
   }
 
   function startEdit(test) {
+    const specRaw = test.ht_specimen_type || "";
+    const isCustomTube = specRaw.startsWith("custom:");
     setForm({
       head_test_id: test.head_test_id,
       ht_code: test.ht_code,
@@ -348,6 +377,12 @@ export default function Tests({ user }) {
       ht_status_id: test.ht_status_id || 1,
       ht_ref_ranges: test.ht_ref_ranges || "",
       ht_interpretation: test.ht_interpretation || "",
+      ht_specimen_type: isCustomTube ? "__custom__" : (specRaw || "serum_sst"),
+      custom_tube_label: isCustomTube ? specRaw.slice(7) : "",
+      ht_sample_volume: test.ht_sample_volume || "",
+      ht_tat: test.ht_tat || "",
+      ht_fasting_required: Boolean(test.ht_fasting_required),
+      ht_notes: test.ht_notes || "",
       sub_tests: Array.isArray(test.sub_tests) && test.sub_tests.length > 0
         ? test.sub_tests.map((st, i) => ({
             sub_test_id: st.sub_test_id,
@@ -394,6 +429,11 @@ export default function Tests({ user }) {
         }
       }
 
+      const resolvedTube =
+        form.ht_specimen_type === "__custom__"
+          ? `custom:${(form.custom_tube_label || "Custom Tube").trim()}`
+          : form.ht_specimen_type || "serum_sst";
+
       const payload = {
         ht_code: form.ht_code.trim().toUpperCase(),
         ht_name: form.ht_name.trim(),
@@ -403,6 +443,11 @@ export default function Tests({ user }) {
         ht_status_id: form.ht_status_id,
         ht_ref_ranges: form.ht_ref_ranges.trim(),
         ht_interpretation: form.ht_interpretation.trim(),
+        ht_specimen_type: resolvedTube,
+        ht_sample_volume: form.ht_sample_volume.trim(),
+        ht_tat: form.ht_tat.trim(),
+        ht_fasting_required: Boolean(form.ht_fasting_required),
+        ht_notes: form.ht_notes.trim(),
         sub_tests: form.sub_tests.map((st, i) => ({
           ...st,
           st_name: st.st_name.trim(),
@@ -676,16 +721,161 @@ export default function Tests({ user }) {
             </div>
           </div>
 
-          {/* Master Details Row 2: Clinical Interpretation */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 text-xs">
-            <div className="sm:col-span-12">
-              <label className={labelClass}>Clinical Interpretation / Report Notes</label>
+          {/* Master Details Row 2: Specimen Tube, Sample Volume, TAT, Fasting, Prep Notes */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 text-xs rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+            {/* Test Tube / Specimen Container */}
+            <div className="sm:col-span-4">
+              <label className={labelClass}>
+                <span className="inline-flex items-center gap-1">
+                  <TestTube2 size={12} className="text-teal-600" />
+                  <span>Specimen / Test Tube *</span>
+                </span>
+              </label>
+              <div className="flex items-center gap-2">
+                {(() => {
+                  const selTube =
+                    form.ht_specimen_type === "__custom__"
+                      ? { capColor: "#0d9488", name: form.custom_tube_label || "Custom" }
+                      : getTubeById(form.ht_specimen_type);
+                  return (
+                    <span
+                      className="h-4 w-4 rounded-full shrink-0 border border-black/20 shadow-2xs"
+                      style={{ backgroundColor: selTube?.capColor || "#eab308" }}
+                      title={selTube?.name || "Tube Color"}
+                    />
+                  );
+                })()}
+                <select
+                  name="ht_specimen_type"
+                  value={form.ht_specimen_type}
+                  onChange={handleFormChange}
+                  className={inputClass}
+                >
+                  {TUBES_CATALOG.map((tube) => (
+                    <option key={tube.id} value={tube.id}>
+                      {tube.name} — {tube.additive}
+                    </option>
+                  ))}
+                  <option value="__custom__">Custom Tube / Container...</option>
+                </select>
+              </div>
+              {form.ht_specimen_type === "__custom__" && (
+                <input
+                  type="text"
+                  name="custom_tube_label"
+                  value={form.custom_tube_label}
+                  onChange={handleFormChange}
+                  placeholder="Enter custom tube/container name..."
+                  className={`${inputClass} mt-1.5`}
+                />
+              )}
+            </div>
+
+            {/* Sample Volume */}
+            <div className="sm:col-span-2">
+              <label className={labelClass}>Sample Volume</label>
               <input
                 type="text"
+                name="ht_sample_volume"
+                value={form.ht_sample_volume}
+                onChange={handleFormChange}
+                placeholder="e.g. 3 mL"
+                className={inputClass}
+              />
+            </div>
+
+            {/* Turnaround Time */}
+            <div className="sm:col-span-2">
+              <label className={labelClass}>TAT (Turnaround)</label>
+              <input
+                type="text"
+                name="ht_tat"
+                value={form.ht_tat}
+                onChange={handleFormChange}
+                placeholder="e.g. 2 Hours"
+                className={inputClass}
+              />
+            </div>
+
+            {/* Fasting Required */}
+            <div className="sm:col-span-2 flex flex-col justify-end pb-1">
+              <label className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 cursor-pointer hover:bg-slate-50">
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.ht_fasting_required)}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      ht_fasting_required: e.target.checked,
+                    }))
+                  }
+                  className="h-3.5 w-3.5 rounded text-teal-600 focus:ring-teal-500"
+                />
+                <span>Fasting Required</span>
+              </label>
+            </div>
+
+            {/* Reference Summary */}
+            <div className="sm:col-span-2">
+              <label className={labelClass}>Panel Ref. Summary</label>
+              <input
+                type="text"
+                name="ht_ref_ranges"
+                value={form.ht_ref_ranges}
+                onChange={handleFormChange}
+                placeholder="Optional panel note"
+                className={inputClass}
+              />
+            </div>
+
+            {/* Collection / Prep Instructions */}
+            <div className="sm:col-span-5">
+              <label className={labelClass}>Collection &amp; Preparation Notes</label>
+              <input
+                type="text"
+                name="ht_notes"
+                value={form.ht_notes}
+                onChange={handleFormChange}
+                placeholder="e.g. Avoid hemolysis, centrifuge within 30 mins..."
+                className={inputClass}
+              />
+            </div>
+
+            {/* Clinical Interpretation (Multi-line) */}
+            <div className="sm:col-span-7">
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-700">
+                  Clinical Interpretation / Report Notes
+                </label>
+                <div className="flex items-center gap-1.5 text-[10px]">
+                  {[
+                    ["Correlate Clinically", "Please correlate results with clinical history and examination."],
+                    ["Repeat if Abnormal", "Elevated/abnormal values should be confirmed with repeat sampling."],
+                  ].map(([lbl, txt]) => (
+                    <button
+                      key={lbl}
+                      type="button"
+                      onClick={() =>
+                        setForm((prev) => ({
+                          ...prev,
+                          ht_interpretation: prev.ht_interpretation
+                            ? `${prev.ht_interpretation}\n${txt}`
+                            : txt,
+                        }))
+                      }
+                      className="rounded border border-teal-200 bg-teal-50 px-1.5 py-0.5 font-semibold text-teal-800 hover:bg-teal-100 cursor-pointer"
+                    >
+                      + {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <textarea
                 name="ht_interpretation"
+                rows={2}
                 value={form.ht_interpretation}
                 onChange={handleFormChange}
-                placeholder="Optional report footnotes or clinical notes..."
+                placeholder="Printed below this test panel on patient diagnostic reports..."
                 className={inputClass}
               />
             </div>
@@ -731,9 +921,11 @@ export default function Tests({ user }) {
                   <tr>
                     <th className="px-2.5 py-1.5 w-8 text-center">#</th>
                     <th className="px-2.5 py-1.5 w-44">Parameter Name *</th>
-                    <th className="px-2.5 py-1.5 w-24">Unit</th>
-                    <th className="px-2.5 py-1.5 w-44">Reference Range</th>
-                    <th className="px-2.5 py-1.5 w-32">Method</th>
+                    <th className="px-2.5 py-1.5 w-20">Unit</th>
+                    <th className="px-2.5 py-1.5 w-36">Reference Range</th>
+                    <th className="px-2.5 py-1.5 w-28">Method</th>
+                    <th className="px-2.5 py-1.5 w-24">Default</th>
+                    <th className="px-2.5 py-1.5 w-40">Param Interpretation</th>
                     <th className="px-2.5 py-1.5 w-24">Type</th>
                     <th className="px-2 py-1.5 w-10 text-center"></th>
                   </tr>
@@ -798,6 +990,30 @@ export default function Tests({ user }) {
                             handleSubTestChange(index, "st_method", e.target.value)
                           }
                           placeholder={isHeading ? "—" : "Cyanmethemoglobin"}
+                          className="w-full rounded border border-slate-200 px-2 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none disabled:bg-slate-100/60"
+                        />
+                      </td>
+                      <td className="px-2 py-1">
+                        <input
+                          type="text"
+                          disabled={isHeading}
+                          value={isHeading ? "" : st.st_default_value}
+                          onChange={(e) =>
+                            handleSubTestChange(index, "st_default_value", e.target.value)
+                          }
+                          placeholder={isHeading ? "—" : "Optional"}
+                          className="w-full rounded border border-slate-200 px-2 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none disabled:bg-slate-100/60"
+                        />
+                      </td>
+                      <td className="px-2 py-1">
+                        <input
+                          type="text"
+                          disabled={isHeading}
+                          value={isHeading ? "" : st.st_interpretation}
+                          onChange={(e) =>
+                            handleSubTestChange(index, "st_interpretation", e.target.value)
+                          }
+                          placeholder={isHeading ? "—" : "Optional note"}
                           className="w-full rounded border border-slate-200 px-2 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none disabled:bg-slate-100/60"
                         />
                       </td>
@@ -909,7 +1125,8 @@ export default function Tests({ user }) {
               <tr>
                 <th className="px-4 py-2.5 w-24">Code</th>
                 <th className="px-4 py-2.5">Test Name & Department</th>
-                <th className="px-3 py-2.5 w-24">Type</th>
+                <th className="px-3 py-2.5 w-36">Tube / Container</th>
+                <th className="px-3 py-2.5 w-20">Type</th>
                 <th className="px-3 py-2.5 w-28">Parameters</th>
                 <th className="px-4 py-2.5 w-28 text-right">Price</th>
                 <th className="px-3 py-2.5 w-20 text-center">Status</th>
@@ -932,13 +1149,39 @@ export default function Tests({ user }) {
 
                     {/* Test Name & Department */}
                     <td className="px-4 py-2.5">
-                      <div className="font-bold text-slate-900 text-sm">
-                        {test.ht_name}
+                      <div className="font-bold text-slate-900 text-sm flex items-center gap-1.5 flex-wrap">
+                        <span>{test.ht_name}</span>
+                        {test.ht_fasting_required && (
+                          <span className="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-700">
+                            Fasting
+                          </span>
+                        )}
                       </div>
                       <div className="text-[11px] text-slate-500">
                         {test.ht_heading || "General"}
+                        {test.ht_tat && ` · TAT: ${test.ht_tat}`}
+                        {test.ht_sample_volume && ` · ${test.ht_sample_volume}`}
                         {test.ht_interpretation && ` · ${test.ht_interpretation}`}
                       </div>
+                    </td>
+
+                    {/* Configured Tube */}
+                    <td className="px-3 py-2.5">
+                      {(() => {
+                        const tube = getTubeById(test.ht_specimen_type);
+                        if (!tube) {
+                          return <span className="text-[11px] text-slate-400 italic">Auto</span>;
+                        }
+                        return (
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10.5px] font-semibold text-slate-800 whitespace-nowrap">
+                            <span
+                              className="h-2.5 w-2.5 rounded-full border border-black/20 shrink-0"
+                              style={{ backgroundColor: tube.capColor }}
+                            />
+                            <span>{tube.name}</span>
+                          </span>
+                        );
+                      })()}
                     </td>
 
                     {/* Type */}

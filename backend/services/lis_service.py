@@ -450,6 +450,7 @@ EM200_PARAM_ALIAS_MAP = {
     "CHOL": ["total cholesterol", "serum cholesterol", "cholesterol", "chol"],
     "FED": ["serum iron", "iron (fe)", "iron", "fed", "fe"],
     "HDLC": ["hdl cholesterol", "hdl-c", "hdl", "hdlc"],
+    "PRO": ["total protein", "serum protein", "protein (total)", "protein total", "tp", "pro"],
     "SGOTD": ["sgot / ast", "sgot/ast", "ast (sgot)", "sgot", "ast", "sgotd"],
     "SGPTD": ["sgpt / alt", "sgpt/alt", "alt (sgpt)", "sgpt", "alt", "sgptd"],
     "TRIG": ["triglycerides", "triglyceride", "tg", "trig"],
@@ -467,9 +468,17 @@ def _is_em200_order_item(item_dict):
     name = (item_dict.get("ht_name") or "").strip().lower()
     if any(k in heading for k in ("biochemistry", "lipid", "liver", "kidney", "renal", "sugar", "glucose", "hba1c", "iron")):
         return True
-    if code in {"fbs", "rbs", "ppbs", "kft", "rft", "lft", "lipid", "hba1c", "iron", "glucose", "sugar"}:
+    if code in {
+        "fbs", "rbs", "ppbs", "kft", "rft", "lft", "lipid", "hba1c", "iron", "iron_profile",
+        "glucose", "sugar", "creat", "urea", "uric_acid", "calcium", "sgot", "sgpt", "alp",
+        "bil_total", "bil_direct", "total_protein", "albumin", "chol", "trig", "hdl", "uibc",
+    }:
         return True
-    if any(k in name for k in ("glucose", "sugar", "kidney", "renal", "liver", "lipid", "cholesterol", "hba1c", "iron", "urea", "creatinine", "bilirubin", "uric acid", "calcium")):
+    if any(k in name for k in (
+        "glucose", "sugar", "kidney", "renal", "liver", "lipid", "cholesterol", "hba1c",
+        "iron", "urea", "creatinine", "bilirubin", "uric acid", "calcium", "protein",
+        "albumin", "sgot", "sgpt", "alkaline phosphatase", "triglyceride", "uibc", "hdl",
+    )):
         return True
     for st in item_dict.get("sub_tests", []):
         if _match_subtest_to_em200_key(st.get("st_name"), EM200_PARAM_ALIAS_MAP):
@@ -512,6 +521,8 @@ def _match_subtest_to_em200_key(subtest_name, available_keys):
         if key == "BIT" and ("direct" in name_clean or "indirect" in name_clean):
             continue
         if key == "BIDD" and "indirect" in name_clean:
+            continue
+        if key == "PRO" and any(w in name_clean for w in ("urine", "lipoprotein", "c-reactive", "crp")):
             continue
         for alias in aliases:
             pattern = r"(?<![a-z0-9])" + re.escape(alias) + r"(?![a-z0-9])"

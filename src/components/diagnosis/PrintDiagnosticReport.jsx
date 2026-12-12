@@ -440,6 +440,14 @@ export default function PrintDiagnosticReport({
                         </td>
                       </tr>
                     )}
+                    {item.ht_interpretation && (
+                      <tr className="bg-slate-50/50 border-b border-slate-200">
+                        <td colSpan={5} className="px-3 py-1.5 text-[2.4mm] text-slate-700 whitespace-pre-line">
+                          <span className="font-bold text-slate-800">Interpretation: </span>
+                          {item.ht_interpretation}
+                        </td>
+                      </tr>
+                    )}
                   </Fragment>
                 ))}
               </tbody>
