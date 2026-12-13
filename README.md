@@ -1,6 +1,16 @@
 # Labora+ LIMS (Laboratory Information Management System)
 
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-laboralims.vercel.app-0d9488?logo=vercel&logoColor=white)](https://laboralims.vercel.app)
+[![Backend Health](https://img.shields.io/badge/API-Render%20%2B%20PostgreSQL-46E3B7?logo=render&logoColor=black)](https://laboralims.onrender.com/api/health?ping=1)
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![Python Flask](https://img.shields.io/badge/Python-Flask%20REST%20API-000000?logo=flask)](https://flask.palletsprojects.com/)
+[![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL%20(Neon)-4169E1?logo=postgresql&logoColor=white)](https://neon.tech/)
+
 A modern, full-stack **Laboratory Information Management System (LIMS)** built for pathology and diagnostic centres. It manages the complete clinical workflow—from patient registration and sample barcode tracking to automated analyzer integration, result verification, billing, and A4 diagnostic report printing.
+
+> **Live Web App:** [https://laboralims.vercel.app](https://laboralims.vercel.app)  
+> **Live API Health Endpoint:** [https://laboralims.onrender.com/api/health?ping=1](https://laboralims.onrender.com/api/health?ping=1)  
+> **Companion Desktop Bridges:** [Erba EM200 ASTM Bridge](https://github.com/simarCoder/EM200-software-Integrated-with-LIMS-MERN-) · [CBC HL7 Analyzer](https://github.com/simarCoder/cbc-hl7-analyzer)
 
 ---
 
@@ -103,3 +113,9 @@ npm install
 npm run dev
 ```
 Open `http://localhost:5173` in your browser. Vite proxies `/api/*` requests to `http://127.0.0.1:5000`.
+
+---
+
+## Author
+
+**Harsimran Singh** · [GitHub](https://github.com/simarCoder) · [LinkedIn](https://www.linkedin.com/in/harsimransingh1009) · [Live Demo](https://laboralims.vercel.app)

@@ -146,8 +146,9 @@ def list_diagnosis_orders():
         # Queue view only needs patient, test codes, and status; full sub_tests load on open via /api/diagnosis/orders/:id
         orders = orders_to_dicts(connection, rows, include_subtests=False)
         for o, row in zip(orders, rows):
-            if row.get("computed_clinical_status"):
-                o["order_status"] = row["computed_clinical_status"]
+            computed_status = row["computed_clinical_status"] if "computed_clinical_status" in row.keys() else None
+            if computed_status:
+                o["order_status"] = computed_status
         return jsonify({
             "items": orders,
             "total": total_for_status,
