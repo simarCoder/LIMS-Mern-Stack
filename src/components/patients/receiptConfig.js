@@ -39,7 +39,7 @@ export const defaultReceiptConfig = {
     patientName: "Patient Name",
     patientId: "Patient ID",
     ageGender: "Age/Sex",
-    sampleDate: "Sample date/time",
+    RegDate: "Reg date/time",
     referringDoctor: "Referred by",
     defaultDoctor: "Self / Dr. On Call",
     relation: "Guardian/Relations",
