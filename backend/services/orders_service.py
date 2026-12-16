@@ -107,6 +107,18 @@ def orders_to_dicts(connection, order_rows, include_subtests=True):
         order_ids,
     ).fetchall()
 
+    # Batch fetch head_tests metadata (interpretation, configured specimen tube, notes)
+    ht_meta_by_id = {}
+    head_test_ids = list({it["head_test_id"] for it in all_items if it["head_test_id"] is not None})
+    if head_test_ids:
+        ht_ph = ",".join("?" for _ in head_test_ids)
+        ht_rows = connection.execute(
+            f"SELECT head_test_id, ht_interpretation, ht_specimen_type, ht_notes FROM head_tests WHERE head_test_id IN ({ht_ph})",
+            head_test_ids,
+        ).fetchall()
+        for hr in ht_rows:
+            ht_meta_by_id[hr["head_test_id"]] = hr
+
     # 3. Batch fetch sub-test results for all items (optional for summary/ledger views)
     subtests_by_item_id = {}
     item_ids = [item["id"] for item in all_items] if include_subtests else []
@@ -146,6 +158,7 @@ def orders_to_dicts(connection, order_rows, include_subtests=True):
 
     items_by_order_id = {}
     for item in all_items:
+        ht_meta = ht_meta_by_id.get(item["head_test_id"])
         items_by_order_id.setdefault(item["order_id"], []).append(
             {
                 "id": item["id"],
@@ -153,6 +166,9 @@ def orders_to_dicts(connection, order_rows, include_subtests=True):
                 "ht_code": item["test_code_snapshot"],
                 "ht_name": item["test_name_snapshot"],
                 "ht_heading": item["test_heading_snapshot"] or "",
+                "ht_interpretation": (ht_meta["ht_interpretation"] if ht_meta else "") or "",
+                "ht_specimen_type": (ht_meta["ht_specimen_type"] if ht_meta else "") or "",
+                "ht_notes": (ht_meta["ht_notes"] if ht_meta else "") or "",
                 "unit_price": float(item["unit_price"] or 0),
                 "sub_tests": subtests_by_item_id.get(item["id"], []),
             }

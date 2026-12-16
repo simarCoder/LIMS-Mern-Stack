@@ -6,14 +6,14 @@ import {
   Trash2,
   RefreshCw,
   Search,
-  AlertCircle,
-  CheckCircle2,
   Percent,
   Wallet,
   FileText,
   X,
   Save,
 } from "lucide-react";
+import { useFeedback } from "../hooks/useFeedback";
+import FeedbackBanner from "../components/common/FeedbackBanner";
 import {
   fetchDoctors,
   createDoctor,
@@ -60,7 +60,7 @@ export default function DoctorsPage({ user }) {
     orders: [],
   });
   const [loading, setLoading] = useState(true);
-  const [feedback, setFeedback] = useState({ type: "", message: "" });
+  const { feedback, setFeedback, clearFeedback } = useFeedback();
 
   const [modal, setModal] = useState({
     isOpen: false,
@@ -251,32 +251,7 @@ export default function DoctorsPage({ user }) {
       </div>
 
       {/* Feedback */}
-      {feedback.message && (
-        <div
-          role={feedback.type === "error" ? "alert" : "status"}
-          className={`flex items-center justify-between rounded-lg border px-4 py-2.5 text-xs font-semibold ${
-            feedback.type === "error"
-              ? "border-rose-200 bg-rose-50 text-rose-800"
-              : "border-emerald-200 bg-emerald-50 text-emerald-800"
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {feedback.type === "error" ? (
-              <AlertCircle size={15} className="shrink-0 text-rose-600" />
-            ) : (
-              <CheckCircle2 size={15} className="shrink-0 text-emerald-600" />
-            )}
-            <span>{feedback.message}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setFeedback({ type: "", message: "" })}
-            className="text-xs font-bold opacity-60 hover:opacity-100 cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
+      <FeedbackBanner feedback={feedback} onDismiss={clearFeedback} compact />
 
       {/* COMMISSION LEDGER TAB */}
       {activeTab === "commissions" && canManage && (

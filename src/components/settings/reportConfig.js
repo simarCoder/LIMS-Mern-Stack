@@ -118,6 +118,8 @@ export const defaultReportConfig = {
     signaturesMarginTopMm: 4,
     baseFontSizeMm: 3.3,
     headerFontSizeMm: 6.0,
+    demographicsColumns: 2,
+    demographicsRows: 0, // 0 = Auto rows based on visible fields
   },
 
   // Granular Visibility Toggles (Header & Footer preserve space when off)
@@ -156,6 +158,8 @@ export const defaultReportConfig = {
     showPathologistSignature: true,
     compactTableSpacing: true,
     warnOnDueReportRelease: true,
+    showPreviewGrid: true,
+    showCbcGraphs: true,
   },
 
   // Reorderable Core Section Sequence
@@ -235,6 +239,14 @@ export function normalizeReportConfig(parsed) {
     headerFontSizeMm:
       parsedLayout.headerFontSizeMm ??
       ptToMm(parsedLayout.headerFontSizePt, defaultReportConfig.layout.headerFontSizeMm),
+    demographicsColumns: Math.max(
+      1,
+      Math.min(6, Number(parsedLayout.demographicsColumns) || defaultReportConfig.layout.demographicsColumns),
+    ),
+    demographicsRows: Math.max(
+      0,
+      Math.min(10, Number(parsedLayout.demographicsRows ?? defaultReportConfig.layout.demographicsRows) || 0),
+    ),
   };
 
   const parsedPos = parsed.sectionPositions || {};

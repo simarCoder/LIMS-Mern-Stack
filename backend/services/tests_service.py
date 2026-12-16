@@ -29,11 +29,111 @@ been entered for existing lab orders — those use snapshot copies taken at
 order-creation time (see lab_order_subtests table).
 """
 
+import re
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from .common import parse_int
 
 QUICK_TEST_DECAY_HALF_LIFE_DAYS = 30.0
+
+_BAD_BETWEEN_OP_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(>=|<=|>|<)\s*(\d+(?:\.\d+)?)")
+_DOUBLE_DASH_RE = re.compile(r"(\d+(?:\.\d+)?)\s*[-–—]{2,}\s*(\d+(?:\.\d+)?)")
+_TO_WORD_RE = re.compile(r"(\d+(?:\.\d+)?)\s+to\s+(\d+(?:\.\d+)?)", re.IGNORECASE)
+_MIN_MAX_RE = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*-\s*(\d[\d,]*(?:\.\d+)?)")
+_DANGLING_END_DASH_RE = re.compile(r"(?:^|[:;,|\s])\d+(?:\.\d+)?\s*-\s*(?:$|[,;|])")
+_DANGLING_START_DASH_RE = re.compile(r"(?:^|[:;,|]\s*)-\s*\d+(?:\.\d+)?(?:\s|$|[,;|])")
+_GENDER_MALE_RE = re.compile(r"^(?:male|males|men|m)\s*[:\-]\s*(.+)$", re.IGNORECASE)
+_GENDER_FEMALE_RE = re.compile(r"^(?:female|females|women|f)\s*[:\-]\s*(.+)$", re.IGNORECASE)
+
+
+def normalize_reference_range(raw):
+    """Collapse extra whitespace and standardize colons/hyphens in reference ranges."""
+    if raw is None:
+        return ""
+    text = re.sub(r"\s+", " ", str(raw)).strip()
+    if not text:
+        return ""
+    text = re.sub(r"\s*:\s*", ": ", text)
+    text = re.sub(r"(\d+(?:\.\d+)?)\s*[-–—]\s*(\d+(?:\.\d+)?)", r"\1 - \2", text)
+    text = re.sub(r"\s*,\s*", ", ", text)
+    return text.strip()
+
+
+def validate_reference_range(raw, label="Reference range"):
+    """Normalize and validate reference range format (e.g. 'Male: 1.3 - 5.0').
+
+    Rejects malformed operators like '1.3 > 5.0', inverted bounds like '17.0 - 13.0',
+    double dashes, or incomplete dashes so downstream parsers never misread ranges.
+    """
+    normalized = normalize_reference_range(raw)
+    if not normalized:
+        return ""
+
+    bad = _BAD_BETWEEN_OP_RE.search(normalized)
+    if bad:
+        raise ValueError(
+            f"{label}: invalid format '{bad.group(0)}'. Use 'Min - Max' (e.g. 'Male: {bad.group(1)} - {bad.group(3)}'), not '{bad.group(2)}'."
+        )
+
+    dd = _DOUBLE_DASH_RE.search(normalized)
+    if dd:
+        raise ValueError(
+            f"{label}: invalid dash in '{dd.group(0)}'. Use a single hyphen (e.g. '{dd.group(1)} - {dd.group(2)}')."
+        )
+
+    to_m = _TO_WORD_RE.search(normalized)
+    if to_m:
+        raise ValueError(
+            f"{label}: use '-' instead of 'to' in '{to_m.group(0)}' (e.g. '{to_m.group(1)} - {to_m.group(2)}')."
+        )
+
+    for mm in _MIN_MAX_RE.finditer(normalized):
+        try:
+            low = float(mm.group(1).replace(",", ""))
+            high = float(mm.group(2).replace(",", ""))
+        except ValueError:
+            continue
+        if low > high:
+            raise ValueError(
+                f"{label}: lower limit ({mm.group(1)}) cannot exceed upper limit ({mm.group(2)}). Use 'Min - Max'."
+            )
+
+    if _DANGLING_END_DASH_RE.search(normalized) or _DANGLING_START_DASH_RE.search(normalized):
+        raise ValueError(
+            f"{label}: incomplete range '-'. Enter both limits in 'Min - Max' format (e.g. '1.3 - 5.0')."
+        )
+
+    return normalized
+
+
+def resolve_gender_reference_range(raw, patient_gender):
+    """Return only the Male or Female range segment when gender is known."""
+    normalized = normalize_reference_range(raw)
+    if not normalized:
+        return ""
+
+    g = str(patient_gender or "").strip().lower()
+    target = "female" if g.startswith("f") else ("male" if g.startswith("m") else None)
+    if not target:
+        return normalized
+
+    segments = [s.strip() for s in re.split(r"\s*[,;|\n]\s*|\s+/\s+", normalized) if s.strip()]
+    male_val = None
+    female_val = None
+    for seg in segments:
+        fm = _GENDER_FEMALE_RE.match(seg)
+        if fm:
+            female_val = fm.group(1).strip()
+            continue
+        mm = _GENDER_MALE_RE.match(seg)
+        if mm:
+            male_val = mm.group(1).strip()
+
+    if target == "female" and female_val:
+        return female_val
+    if target == "male" and male_val:
+        return male_val
+    return normalized
 
 
 def compute_test_usage_scores(connection, head_test_ids):
@@ -158,6 +258,11 @@ def tests_to_dicts(connection, test_rows):
             "ht_type": test_row["ht_type"] or "",
             "ht_ref_ranges": test_row["ht_ref_ranges"] or "",
             "ht_interpretation": test_row["ht_interpretation"] or "",
+            "ht_specimen_type": test_row.get("ht_specimen_type") or "" if isinstance(test_row, dict) else (test_row["ht_specimen_type"] if "ht_specimen_type" in test_row.keys() else "") or "",
+            "ht_sample_volume": test_row.get("ht_sample_volume") or "" if isinstance(test_row, dict) else (test_row["ht_sample_volume"] if "ht_sample_volume" in test_row.keys() else "") or "",
+            "ht_tat": test_row.get("ht_tat") or "" if isinstance(test_row, dict) else (test_row["ht_tat"] if "ht_tat" in test_row.keys() else "") or "",
+            "ht_fasting_required": bool(test_row.get("ht_fasting_required") if isinstance(test_row, dict) else (test_row["ht_fasting_required"] if "ht_fasting_required" in test_row.keys() else 0)),
+            "ht_notes": test_row.get("ht_notes") or "" if isinstance(test_row, dict) else (test_row["ht_notes"] if "ht_notes" in test_row.keys() else "") or "",
             "usage_score": round(usage_scores.get(test_row["head_test_id"], 0.0), 4),
             "order_count": order_counts.get(test_row["head_test_id"], 0),
             "sub_tests": subs_by_code.get(test_row["ht_code"], []),
@@ -234,27 +339,49 @@ def validate_test_payload(connection, data, existing=None):
     sub_tests = data.get("sub_tests", [])
     if not isinstance(sub_tests, list):
         raise ValueError("sub_tests must be a list.")
+    cleaned_sub_tests = []
     for sub_test in sub_tests:
         if (not isinstance(sub_test, dict)
                 or not isinstance(sub_test.get("st_name"), str)
                 or not sub_test["st_name"].strip()):
             raise ValueError("Every sub-test must have a name.")
+        st_copy = dict(sub_test)
+        st_type = (st_copy.get("st_type") or "").strip().lower()
+        if st_type != "heading" and st_copy.get("st_ref_ranges") is not None:
+            st_copy["st_ref_ranges"] = validate_reference_range(
+                st_copy.get("st_ref_ranges"),
+                label=f"Reference range for '{st_copy['st_name'].strip()}'",
+            )
+        cleaned_sub_tests.append(st_copy)
 
     # --- Build cleaned values dict ---
+    fasting_raw = data.get(
+        "ht_fasting_required",
+        existing["ht_fasting_required"] if existing and "ht_fasting_required" in existing.keys() else 0,
+    )
+    cleaned_ht_ref = validate_reference_range(
+        data.get("ht_ref_ranges") or "",
+        label="Panel reference summary",
+    )
     values = {
         "ht_name":           name.strip(),
         "ht_heading":        (data.get("ht_heading") or "").strip() or None,
         "ht_status":         status_id,
         "ht_amount":         int(amount_decimal),
         "ht_type":           (data.get("ht_type") or "").strip() or None,
-        "ht_ref_ranges":     (data.get("ht_ref_ranges") or "").strip() or None,
+        "ht_ref_ranges":     cleaned_ht_ref or None,
         "ht_interpretation": (data.get("ht_interpretation") or "").strip() or None,
+        "ht_specimen_type":  (data.get("ht_specimen_type") or "").strip() or None,
+        "ht_sample_volume":  (data.get("ht_sample_volume") or "").strip() or None,
+        "ht_tat":            (data.get("ht_tat") or "").strip() or None,
+        "ht_fasting_required": 1 if bool(fasting_raw) else 0,
+        "ht_notes":          (data.get("ht_notes") or "").strip() or None,
     }
 
     # Normalise test code to uppercase
     values["ht_code"] = code.strip().upper()
 
-    return values, sub_tests
+    return values, cleaned_sub_tests
 
 
 # ──────────────────────────────────────────────────────────────

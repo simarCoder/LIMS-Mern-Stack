@@ -7,10 +7,11 @@ import {
   Clock,
   TestTube2,
   FileText,
-  AlertCircle,
-  CheckCircle2,
   X,
+  Barcode,
 } from "lucide-react";
+import { useFeedback } from "../hooks/useFeedback";
+import FeedbackBanner from "../components/common/FeedbackBanner";
 import {
   fetchSamplesPaginated,
   updateOrderSpecimens,
@@ -28,7 +29,8 @@ import {
 import DateFilterBar from "../components/common/DateFilterBar";
 import PaginationBar from "../components/common/PaginationBar";
 import SampleCollectionModal from "../components/specimens/SampleCollectionModal";
-import { mapTestsToSpecimens } from "../components/specimens/tubeTypes";
+import PrintBarcodeLabels from "../components/specimens/PrintBarcodeLabels";
+import { ensureSpecimensHaveBarcodes, mapTestsToSpecimens } from "../components/specimens/tubeTypes";
 
 export default function SamplesPage({ navigateTo }) {
   const initialView = getSavedViewState("samples", {
@@ -47,12 +49,18 @@ export default function SamplesPage({ navigateTo }) {
   const [totalCount, setTotalCount] = useState(0);
   const [bufferedCount, setBufferedCount] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [feedback, setFeedback] = useState({ type: "", message: "" });
+  const { feedback, setFeedback, clearFeedback } = useFeedback();
   const [modalState, setModalState] = useState({
     isOpen: false,
     order: null,
     patient: null,
     initialSpecimens: [],
+  });
+  const [barcodeModalState, setBarcodeModalState] = useState({
+    isOpen: false,
+    order: null,
+    patient: null,
+    specimens: [],
   });
 
   const searchDebounceRef = useRef(null);
@@ -163,15 +171,30 @@ export default function SamplesPage({ navigateTo }) {
   }
 
   function openTubeModal(order) {
-    const initialSpecimens =
+    const raw =
       order.specimens && order.specimens.length > 0
         ? order.specimens
-        : mapTestsToSpecimens(order.items || []);
+        : mapTestsToSpecimens(order.items || [], order);
+    const initialSpecimens = ensureSpecimensHaveBarcodes(raw, order);
     setModalState({
       isOpen: true,
       order,
       patient: order.patient || null,
       initialSpecimens,
+    });
+  }
+
+  function openBarcodeModal(order) {
+    const raw =
+      order.specimens && order.specimens.length > 0
+        ? order.specimens
+        : mapTestsToSpecimens(order.items || [], order);
+    const specimens = ensureSpecimensHaveBarcodes(raw, order);
+    setBarcodeModalState({
+      isOpen: true,
+      order,
+      patient: order.patient || null,
+      specimens,
     });
   }
 
@@ -181,12 +204,18 @@ export default function SamplesPage({ navigateTo }) {
     const allCollected =
       savedSpecimens.length > 0 && savedSpecimens.every((s) => Boolean(s.collected));
     const anyCollected = savedSpecimens.some((s) => Boolean(s.collected));
+    const nextCollected = allCollected || anyCollected;
+    const wasCollected = Boolean(order.sample_collected);
 
     try {
-      const res = await updateOrderSpecimens(order.id, {
-        specimens: savedSpecimens,
-        sample_collected: allCollected || anyCollected,
-      });
+      const res = await updateOrderSpecimens(
+        order.id,
+        {
+          specimens: savedSpecimens,
+          sample_collected: nextCollected,
+        },
+        { lite: true }
+      );
       invalidateDomainCache("samples");
       invalidateDomainCache("patients");
       invalidateDomainCache("diagnosis");
@@ -195,16 +224,32 @@ export default function SamplesPage({ navigateTo }) {
         type: "success",
         message: `Sample tubes updated for ${order.order_no} (${order.patient?.patient_name || ""}).`,
       });
-      if (res?.order) {
-        setOrders((prev) => prev.map((o) => (o.id === res.order.id ? res.order : o)));
+
+      if (wasCollected !== nextCollected) {
+        setCounts((prev) => ({
+          ...prev,
+          pending: Math.max(0, prev.pending + (nextCollected ? -1 : 1)),
+          collected: Math.max(0, prev.collected + (nextCollected ? 1 : -1)),
+        }));
       }
-      void loadSamples({
-        searchQuery: search,
-        status: statusTab,
-        range: dateRange,
-        targetPage: page,
-        forceRefresh: true,
-      });
+
+      const updatedOrder = res?.order || {
+        ...order,
+        specimens: savedSpecimens,
+        sample_collected: nextCollected,
+      };
+      const removedByFilter =
+        (statusTab === "pending" && nextCollected) ||
+        (statusTab === "collected" && !nextCollected);
+
+      if (removedByFilter) {
+        setOrders((prev) => prev.filter((o) => o.id !== order.id));
+        setTotalCount((prev) => Math.max(0, prev - 1));
+      } else {
+        setOrders((prev) =>
+          prev.map((o) => (o.id === updatedOrder.id ? updatedOrder : o))
+        );
+      }
     } catch (err) {
       setFeedback({ type: "error", message: err.message || "Failed to update sample tubes." });
     }
@@ -248,32 +293,7 @@ export default function SamplesPage({ navigateTo }) {
       </div>
 
       {/* Feedback Banner */}
-      {feedback.message && (
-        <div
-          role={feedback.type === "error" ? "alert" : "status"}
-          className={`flex items-center justify-between rounded-lg border px-4 py-2.5 text-xs font-semibold ${
-            feedback.type === "error"
-              ? "border-rose-200 bg-rose-50 text-rose-800"
-              : "border-emerald-200 bg-emerald-50 text-emerald-800"
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {feedback.type === "error" ? (
-              <AlertCircle size={15} className="shrink-0 text-rose-600" />
-            ) : (
-              <CheckCircle2 size={15} className="shrink-0 text-emerald-600" />
-            )}
-            <span>{feedback.message}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setFeedback({ type: "", message: "" })}
-            className="text-xs font-bold opacity-60 hover:opacity-100 cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
+      <FeedbackBanner feedback={feedback} onDismiss={clearFeedback} compact />
 
       {/* Filter Bar */}
       <div className="space-y-3 bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
@@ -310,7 +330,8 @@ export default function SamplesPage({ navigateTo }) {
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Search receipt, patient, ID..."
+              data-shortcut-search="true"
+              placeholder="Search receipt, patient, ID... (/)"
               value={search}
               onChange={(e) => handleSearchChange(e.target.value)}
               className="h-9 w-full rounded-lg border border-slate-300 bg-white pl-8 pr-8 text-xs text-slate-900 outline-none focus:border-teal-600"
@@ -345,7 +366,83 @@ export default function SamplesPage({ navigateTo }) {
           </div>
         ) : orders.length > 0 ? (
           <>
-            <div className="overflow-x-auto">
+            {/* Mobile Sample Cards (< md) */}
+            <div className="md:hidden divide-y divide-slate-200">
+              {orders.map((order) => {
+                const p = order.patient || {};
+                const tubes =
+                  order.specimens && order.specimens.length > 0
+                    ? order.specimens
+                    : mapTestsToSpecimens(order.items || [], order);
+                return (
+                  <div key={order.id} className="p-3.5 space-y-2.5 bg-white">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-xs text-teal-800 bg-teal-50 border border-teal-200 rounded px-1.5 py-0.5">
+                            {order.order_no}
+                          </span>
+                          <span className="font-bold text-sm text-slate-900 truncate">
+                            {p.patient_name || "—"}
+                          </span>
+                        </div>
+                        <div className="font-mono text-[11px] text-slate-500 mt-0.5">
+                          {p.patientId || `P${p.id || ""}`} · {p.patient_gender || "—"}
+                        </div>
+                      </div>
+                      {order.sample_collected ? (
+                        <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10.5px] font-bold text-emerald-800">
+                          <Check size={11} strokeWidth={3} />
+                          <span>Collected</span>
+                        </span>
+                      ) : (
+                        <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10.5px] font-bold text-amber-800">
+                          <Clock size={11} />
+                          <span>Pending</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {tubes.map((t, idx) => (
+                        <span
+                          key={idx}
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10.5px] font-semibold text-slate-800"
+                        >
+                          <span
+                            className="h-2.5 w-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: t.tubeDef?.capColor || "#0d9488" }}
+                          />
+                          <span>{t.specimenName || t.tubeDef?.name}</span>
+                          {t.quantity > 1 && <strong className="font-mono">x{t.quantity}</strong>}
+                        </span>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => openTubeModal(order)}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-teal-600 py-2 text-xs font-bold text-white hover:bg-teal-700 cursor-pointer"
+                      >
+                        <TestTube2 size={13} />
+                        <span>{order.sample_collected ? "Edit Tubes" : "Collect Tubes"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openBarcodeModal(order)}
+                        className="inline-flex items-center justify-center gap-1 rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
+                      >
+                        <Barcode size={13} />
+                        <span>Barcodes</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600">
                   <tr>
@@ -364,7 +461,7 @@ export default function SamplesPage({ navigateTo }) {
                     const tubes =
                       order.specimens && order.specimens.length > 0
                         ? order.specimens
-                        : mapTestsToSpecimens(order.items || []);
+                        : mapTestsToSpecimens(order.items || [], order);
 
                     return (
                       <tr key={order.id} className="hover:bg-slate-50/70 transition-colors">
@@ -439,6 +536,15 @@ export default function SamplesPage({ navigateTo }) {
                               <TestTube2 size={13} />
                               <span>{order.sample_collected ? "Edit Tubes" : "Collect Tubes"}</span>
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => openBarcodeModal(order)}
+                              title="Print Sample Barcodes"
+                              className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-slate-800 transition cursor-pointer"
+                            >
+                              <Barcode size={13} />
+                              <span>Barcodes</span>
+                            </button>
                             {p.id && (
                               <button
                                 type="button"
@@ -474,16 +580,33 @@ export default function SamplesPage({ navigateTo }) {
       </div>
 
       {/* Tube Collection Modal */}
-      <SampleCollectionModal
-        isOpen={modalState.isOpen}
-        initialSpecimens={modalState.initialSpecimens}
-        patient={modalState.patient}
-        order={modalState.order}
-        onSave={handleSaveSpecimens}
-        onClose={() =>
-          setModalState({ isOpen: false, order: null, patient: null, initialSpecimens: [] })
-        }
-      />
+      {modalState.isOpen && (
+        <SampleCollectionModal
+          key={`samples_${modalState.order?.id || "modal"}`}
+          isOpen={modalState.isOpen}
+          initialSpecimens={modalState.initialSpecimens}
+          patient={modalState.patient}
+          order={modalState.order}
+          onSave={handleSaveSpecimens}
+          onClose={() =>
+            setModalState({ isOpen: false, order: null, patient: null, initialSpecimens: [] })
+          }
+        />
+      )}
+
+      {/* Separate Barcode Label Print Modal */}
+      {barcodeModalState.isOpen && (
+        <PrintBarcodeLabels
+          key={`barcodes_${barcodeModalState.order?.id || "modal"}`}
+          isOpen={barcodeModalState.isOpen}
+          order={barcodeModalState.order}
+          patient={barcodeModalState.patient}
+          specimens={barcodeModalState.specimens}
+          onClose={() =>
+            setBarcodeModalState({ isOpen: false, order: null, patient: null, specimens: [] })
+          }
+        />
+      )}
     </div>
   );
 }

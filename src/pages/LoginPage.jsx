@@ -10,12 +10,31 @@ import {
   CheckCircle2,
   Activity,
   RotateCw,
-  Server,
+  Snowflake,
 } from "lucide-react";
 import { fetchLabByCode, checkServerHealth } from "../services/api";
+import SnowCap3D from "../components/common/SnowCap3D";
+import SnowflakeLoaderOverlay from "../components/common/SnowflakeLoaderOverlay";
+
+const LOGIN_SNOWFLAKES = [
+  { left: "6%", size: 5, duration: "13s", delay: "-2s", drift: "18px", opacity: 0.55, z: "18px" },
+  { left: "14%", size: 7, duration: "16s", delay: "-7s", drift: "-14px", opacity: 0.5, z: "32px" },
+  { left: "23%", size: 3.5, duration: "11s", delay: "-4s", drift: "12px", opacity: 0.65, z: "10px" },
+  { left: "32%", size: 6, duration: "15s", delay: "-9s", drift: "-18px", opacity: 0.45, z: "26px" },
+  { left: "41%", size: 4.5, duration: "12s", delay: "-1s", drift: "16px", opacity: 0.55, z: "14px" },
+  { left: "52%", size: 7, duration: "17s", delay: "-6s", drift: "-12px", opacity: 0.5, z: "34px" },
+  { left: "63%", size: 3.5, duration: "10s", delay: "-3s", drift: "14px", opacity: 0.65, z: "12px" },
+  { left: "72%", size: 6, duration: "14s", delay: "-10s", drift: "-16px", opacity: 0.5, z: "28px" },
+  { left: "81%", size: 4.5, duration: "13s", delay: "-5s", drift: "10px", opacity: 0.6, z: "16px" },
+  { left: "90%", size: 7, duration: "16s", delay: "-8s", drift: "-15px", opacity: 0.5, z: "30px" },
+  { left: "19%", size: 4, duration: "18s", delay: "-12s", drift: "20px", opacity: 0.4, z: "8px" },
+  { left: "58%", size: 3.5, duration: "15s", delay: "-11s", drift: "-10px", opacity: 0.45, z: "10px" },
+  { left: "77%", size: 5, duration: "19s", delay: "-14s", drift: "14px", opacity: 0.4, z: "20px" },
+  { left: "95%", size: 4, duration: "12s", delay: "-4s", drift: "-12px", opacity: 0.55, z: "14px" },
+];
 
 export default function LoginPage({ onLoginSuccess, authError: initialError = "" }) {
-  const [labCode, setLabCode] = useState("LAB01");
+  const [labCode, setLabCode] = useState("");
   const [labName, setLabName] = useState("");
   const [isLookingUpLab, setIsLookingUpLab] = useState(false);
   const [labFound, setLabFound] = useState(false);
@@ -149,6 +168,7 @@ export default function LoginPage({ onLoginSuccess, authError: initialError = ""
     setIsSubmitting(true);
     try {
       await onLoginSuccess(code, uname, password);
+      setPassword("");
     } catch (err) {
       setErrorMessage(err.message || "Invalid credentials. Please check your details.");
     } finally {
@@ -158,7 +178,9 @@ export default function LoginPage({ onLoginSuccess, authError: initialError = ""
 
   // Quick preset helper for development/testing
   function handleQuickFill(presetRole) {
-    setLabCode("LAB01");
+    if (!labCode.trim()) {
+      setLabCode("LAB01");
+    }
     if (presetRole === "developer") {
       setUsername("developer");
       setPassword("dev123");
@@ -173,25 +195,66 @@ export default function LoginPage({ onLoginSuccess, authError: initialError = ""
   }
 
   return (
-    <div className="min-h-screen w-full flex flex-col justify-center items-center bg-[#07080a] p-4 sm:p-6 text-zinc-100 selection:bg-teal-500 selection:text-white">
-      <div className="w-full max-w-md">
+    <div className="login-light-grid relative min-h-screen w-full overflow-hidden flex flex-col justify-center items-center p-3.5 sm:p-6 text-zinc-100 selection:bg-teal-500 selection:text-white">
+      <SnowflakeLoaderOverlay
+        visible={isSubmitting}
+        label="Signing In..."
+        sublabel="Verifying laboratory credentials"
+        blocking
+      />
+
+      {/* Seasonal 3D Snowy Frost Texture Overlay */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 overflow-hidden"
+      >
+        <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-sky-200/12 via-white/[0.03] to-transparent" />
+        {LOGIN_SNOWFLAKES.map((flake, idx) => (
+          <span
+            key={idx}
+            className="snow-flake"
+            style={{
+              left: flake.left,
+              width: `${flake.size}px`,
+              height: `${flake.size}px`,
+              "--snow-duration": flake.duration,
+              "--snow-delay": flake.delay,
+              "--snow-drift": flake.drift,
+              "--snow-opacity": flake.opacity,
+              "--snow-z": flake.z,
+            }}
+          />
+        ))}
+      </div>
+
+      <div className="relative z-10 w-full max-w-md">
         {/* Header Branding */}
-        <div className="text-center mb-6">
-          <div className="inline-flex h-13 w-13 items-center justify-center rounded-2xl bg-teal-500 text-white shadow-xl shadow-teal-500/20 mb-3 border border-teal-400/30">
+        <div className="text-center mb-5 sm:mb-6">
+          <div className="relative inline-flex h-13 w-13 items-center justify-center rounded-2xl bg-teal-500 text-white shadow-xl shadow-teal-500/20 mb-3 border border-teal-300/40">
+            <SnowCap3D variant="nav" className="absolute -top-2 inset-x-0 px-0.5" />
             <Microscope size={28} strokeWidth={2.2} />
+            <Snowflake
+              size={12}
+              className="crystal-twinkle absolute -top-1.5 -right-1.5 text-sky-100 drop-shadow"
+            />
           </div>
           <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
             labora<span className="text-teal-400">+</span> LIMS
           </h1>
         </div>
 
-        {/* Deep Charcoal / Obsidian Login Card */}
-        <div className="rounded-2xl border border-zinc-800/80 bg-[#0e0f14] p-6 sm:p-7 shadow-2xl shadow-black/80">
-          <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3.5 mb-5">
+        {/* Deep Charcoal / Obsidian Login Card with 3D Snowdrift Cap */}
+        <div className="relative">
+          <SnowCap3D
+            variant="card"
+            className="relative z-20 -mb-2.5 px-2.5 sm:px-3"
+          />
+          <div className="relative z-10 rounded-2xl border border-sky-200/20 bg-[#0e1118]/95 backdrop-blur-md p-5 sm:p-7 shadow-2xl shadow-black/80">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3.5 mb-5">
             <div>
               <h2 className="text-base font-bold text-white tracking-tight">Sign In</h2>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               {serverStatus === "online" && (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-400 border border-emerald-500/25">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
@@ -259,7 +322,7 @@ export default function LoginPage({ onLoginSuccess, authError: initialError = ""
                   type="text"
                   value={labCode}
                   onChange={(e) => handleLabCodeChange(e.target.value)}
-                  placeholder="e.g. LAB01"
+                  placeholder="Enter Lab Code (e.g. BDS)"
                   className="w-full rounded-xl border border-zinc-800 bg-[#060709] py-2.5 pl-10 pr-10 text-sm font-mono font-bold text-white uppercase placeholder:text-zinc-600 focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
                   required
                 />
@@ -381,6 +444,7 @@ export default function LoginPage({ onLoginSuccess, authError: initialError = ""
               </div>
             </div>
           )}
+        </div>
         </div>
       </div>
     </div>

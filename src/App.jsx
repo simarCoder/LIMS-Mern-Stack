@@ -1,27 +1,51 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, lazy, Suspense } from "react";
 import NavBar from "./pages/NavBar.jsx";
-import DashboardUI from "./pages/DashboardUI.jsx";
-import PatientsPage from "./pages/PatientsPage.jsx";
-import Tests from "./components/Tests.jsx";
-import Diagnosis from "./components/Diagnosis.jsx";
-import SettingsPage from "./pages/SettingsPage.jsx";
-import CollectionPage from "./pages/CollectionPage.jsx";
-import SamplesPage from "./pages/SamplesPage.jsx";
-import DoctorsPage from "./pages/DoctorsPage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
+import ShortcutHelpModal from "./components/common/ShortcutHelpModal.jsx";
+import ErrorBoundary from "./components/common/ErrorBoundary.jsx";
+import SnowflakeLoaderOverlay from "./components/common/SnowflakeLoaderOverlay.jsx";
 import { clearAllLimsCache } from "./utils/limsCache.js";
 import { fetchLabSettings } from "./services/api.js";
 import { saveReportConfig, normalizeReportConfig } from "./components/settings/reportConfig.js";
 import { saveReceiptConfig, normalizeReceiptConfig } from "./components/patients/receiptConfig.js";
 import { useRouting } from "./hooks/useRouting.js";
 import { useAuth } from "./hooks/useAuth.js";
-import { Microscope } from "lucide-react";
+import { useKeepAlive } from "./hooks/useKeepAlive.js";
+import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts.js";
+
+const DashboardUI = lazy(() => import("./pages/DashboardUI.jsx"));
+const PatientsPage = lazy(() => import("./pages/PatientsPage.jsx"));
+const TestsPage = lazy(() => import("./pages/TestsPage.jsx"));
+const Diagnosis = lazy(() => import("./components/Diagnosis.jsx"));
+const SettingsPage = lazy(() => import("./pages/SettingsPage.jsx"));
+const CollectionPage = lazy(() => import("./pages/CollectionPage.jsx"));
+const SamplesPage = lazy(() => import("./pages/SamplesPage.jsx"));
+const DoctorsPage = lazy(() => import("./pages/DoctorsPage.jsx"));
 
 export default function App() {
   const { route, navigateTo, page } = useRouting();
   const { user, isAuthenticated, loading: authLoading, login, logout, authError } = useAuth();
+  // Keep Render backend alive every 13 minutes whenever app is open (especially once logged in)
+  useKeepAlive(!authLoading);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
   const [patients, setPatients] = useState([]);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [networkSlow, setNetworkSlow] = useState(false);
+
+  useEffect(() => {
+    function handleNetworkActivity(e) {
+      setNetworkSlow(Boolean(e?.detail?.slow));
+    }
+    window.addEventListener("lims:network-activity", handleNetworkActivity);
+    return () => window.removeEventListener("lims:network-activity", handleNetworkActivity);
+  }, []);
+
+  useKeyboardShortcuts({
+    enabled: isAuthenticated,
+    navigateTo,
+    onToggleHelp: setShortcutsOpen,
+    helpOpen: shortcutsOpen,
+  });
 
   // Ensure unauthenticated users are directed to /login in the browser URL bar
   useEffect(() => {
@@ -81,13 +105,13 @@ export default function App() {
   // 1. Initial Authentication Check Loader
   if (authLoading) {
     return (
-      <div className="min-h-screen w-full flex flex-col items-center justify-center bg-[#07080a] text-zinc-200">
-        <div className="grid h-16 w-16 place-items-center rounded-2xl bg-teal-500 text-white shadow-xl shadow-teal-500/20 animate-pulse border border-teal-400/30">
-          <Microscope size={36} />
-        </div>
-        <p className="mt-4 text-xs font-bold tracking-widest uppercase text-zinc-500">
-          Loading Laboratory Workspace...
-        </p>
+      <div className="login-light-grid min-h-screen w-full">
+        <SnowflakeLoaderOverlay
+          visible
+          blocking
+          label="Loading Labora+ LIMS"
+          sublabel="Preparing laboratory workspace..."
+        />
       </div>
     );
   }
@@ -121,10 +145,27 @@ export default function App() {
           />
         );
       case "Tests":
-        return <Tests user={user} />;
+        return <TestsPage route={route} navigateTo={navigateTo} user={user} />;
       case "Diagnosis":
         return <Diagnosis route={route} navigateTo={navigateTo} user={user} />;
       case "Settings":
+        if ((user?.role || "").toLowerCase() !== "developer") {
+          return (
+            <div className="flex h-72 flex-col items-center justify-center rounded-2xl border border-rose-200 bg-white p-8 text-center shadow-xs">
+              <h2 className="text-lg font-bold text-slate-900">Developer Access Only</h2>
+              <p className="mt-1 text-xs text-slate-500 max-w-md">
+                System Settings, Report Canvas, and User Passwords are restricted to Developer accounts.
+              </p>
+              <button
+                type="button"
+                onClick={() => navigateTo("/")}
+                className="mt-4 rounded-lg bg-teal-600 px-4 py-2 text-xs font-bold text-white hover:bg-teal-700 transition cursor-pointer"
+              >
+                Back to Dashboard
+              </button>
+            </div>
+          );
+        }
         return <SettingsPage user={user} onNavigate={navigateTo} />;
       case "Samples":
         return <SamplesPage navigateTo={navigateTo} />;
@@ -152,6 +193,18 @@ export default function App() {
 
   return (
     <div className="flex min-h-screen bg-slate-100 text-slate-800 font-sans print:block print:min-h-0 print:bg-white">
+      {/* Global Snowflake Screen Overlay for Slow Requests (> 900ms) */}
+      <SnowflakeLoaderOverlay
+        visible={networkSlow}
+        label="Loading..."
+        sublabel="Syncing with lab server"
+      />
+      {networkSlow && (
+        <div className="fixed top-0 inset-x-0 z-[70] h-1 bg-sky-100 overflow-hidden print:hidden">
+          <div className="h-full w-1/3 bg-teal-500 animate-[pulse_1s_ease-in-out_infinite] rounded-r-full" />
+        </div>
+      )}
+
       <NavBar
         activePage={page === "Login" ? "Dashboard" : page}
         navigateTo={navigateTo}
@@ -159,10 +212,27 @@ export default function App() {
         onToggleCollapse={() => setSidebarCollapsed((value) => !value)}
         user={user}
         onLogout={handleLogout}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
       />
-      <main className="ml-18 flex-1 p-3 md:p-4 overflow-x-hidden transition-all print:ml-0 print:p-0 print:overflow-visible">
-        {renderRoutedPage()}
+      <main className="ml-0 md:ml-18 min-w-0 flex-1 px-3 pt-17 pb-20 md:p-4 md:pt-4 md:pb-4 overflow-x-hidden transition-all print:ml-0 print:p-0 print:overflow-visible">
+        <ErrorBoundary>
+          <Suspense
+            fallback={
+              <SnowflakeLoaderOverlay
+                visible
+                label="Loading Module"
+                sublabel="Preparing view..."
+              />
+            }
+          >
+            {renderRoutedPage()}
+          </Suspense>
+        </ErrorBoundary>
       </main>
+      <ShortcutHelpModal
+        isOpen={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+      />
     </div>
   );
 }

@@ -97,7 +97,7 @@ export default function DashboardUI({ onNavigate }) {
       </section>
 
       {/* Live Statistics Cards Grid */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {/* Metric 1: Total Registered Patients */}
         <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
           <div className="flex items-center justify-between">
@@ -177,7 +177,36 @@ export default function DashboardUI({ onNavigate }) {
         </div>
 
         {recentPatients.length > 0 ? (
-          <div className="overflow-x-auto">
+          <>
+            {/* Mobile Recent Patients Cards (< md) */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {recentPatients.map((patient) => (
+                <div key={patient.id} className="p-3.5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-bold text-slate-900 text-sm truncate">
+                      {patient.honorific_title ? `${patient.honorific_title} ` : ""}
+                      {patient.patient_name}
+                    </div>
+                    <span className="shrink-0 inline-flex rounded-md bg-teal-50 px-2 py-0.5 text-xs font-bold text-teal-700 font-mono">
+                      {patient.patientId || `P${patient.id}`}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                    <span>
+                      {patient.patient_age} {patient.patient_age_type} · {patient.patient_gender}
+                    </span>
+                    {patient.patient_phone && (
+                      <span className="inline-flex items-center gap-1 font-medium text-slate-700">
+                        <Phone size={11} className="text-slate-400" />
+                        {patient.patient_phone}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-bold uppercase tracking-wider text-slate-600">
                 <tr>
@@ -255,6 +284,7 @@ export default function DashboardUI({ onNavigate }) {
               </tbody>
             </table>
           </div>
+          </>
         ) : (
           /* Empty State */
           <div className="flex flex-col items-center justify-center py-16 px-6 text-center">

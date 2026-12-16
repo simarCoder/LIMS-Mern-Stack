@@ -1,6 +1,10 @@
 import { Fragment, useRef, useMemo, useState } from "react";
 import { Printer, ArrowLeft, CheckCircle2, Sliders, AlertTriangle } from "lucide-react";
 import { getReportConfig, resolveReportInks } from "../settings/reportConfig";
+import {
+  evaluateAbnormalValue,
+  resolveGenderReferenceRange,
+} from "../../utils/referenceRange";
 
 export default function PrintDiagnosticReport({
   order,
@@ -60,35 +64,7 @@ export default function PrintDiagnosticReport({
   }
 
   function getAbnormalFlag(value, refRange) {
-    if (!value || !refRange) return null;
-    const cleanVal = String(value).trim().replace(/,/g, "");
-    const num = parseFloat(cleanVal);
-    if (Number.isNaN(num)) return null;
-
-    const rangeMatch = refRange.match(/([\d.]+)\s*-\s*([\d.]+)/);
-    if (rangeMatch) {
-      const min = parseFloat(rangeMatch[1]);
-      const max = parseFloat(rangeMatch[2]);
-      if (!Number.isNaN(min) && num < min) return { flag: "LOW", label: "LOW ↓" };
-      if (!Number.isNaN(max) && num > max) return { flag: "HIGH", label: "HIGH ↑" };
-      return { flag: "NORMAL", label: "Normal" };
-    }
-
-    const lessMatch = refRange.match(/(?:<|<=|up to)\s*([\d.]+)/i);
-    if (lessMatch) {
-      const max = parseFloat(lessMatch[1]);
-      if (!Number.isNaN(max) && num > max) return { flag: "HIGH", label: "HIGH ↑" };
-      return { flag: "NORMAL", label: "Normal" };
-    }
-
-    const greaterMatch = refRange.match(/(?:>|>=)\s*([\d.]+)/i);
-    if (greaterMatch) {
-      const min = parseFloat(greaterMatch[1]);
-      if (!Number.isNaN(min) && num < min) return { flag: "LOW", label: "LOW ↓" };
-      return { flag: "NORMAL", label: "Normal" };
-    }
-
-    return null;
+    return evaluateAbnormalValue(value, refRange, patient.patient_gender);
   }
 
   function getPositionStyle(pos = {}) {
@@ -104,6 +80,10 @@ export default function PrintDiagnosticReport({
 
   const receiptNumber = order.order_no || (order.id ? `R${order.id}` : "R1");
   const patientId = patient.patientId || (patient.id ? `P${patient.id}` : "P1");
+  const sampleTypeLabel =
+    (Array.isArray(order.specimens) && order.specimens.length > 0
+      ? order.specimens.map((s) => s.specimenName || s.tubeDef?.name).filter(Boolean).join(", ")
+      : "") || "Whole Blood (EDTA)";
 
   const headerBlocks = (config.customBlocks || []).filter((b) => b.placement === "header");
   const bodyBlocks = (config.customBlocks || []).filter((b) => b.placement === "body");
@@ -194,6 +174,8 @@ export default function PrintDiagnosticReport({
 
       case "demographics": {
         const hiddenBox = !config.toggles.showDemographicsBox;
+        const demoCols = Math.max(1, Math.min(6, Number(config.layout.demographicsColumns || 2)));
+        const demoRows = Math.max(0, Math.min(10, Number(config.layout.demographicsRows || 0)));
         return (
           <section
             key="demographics"
@@ -207,7 +189,14 @@ export default function PrintDiagnosticReport({
               config.toggles.showDemographicsBorder ? "border" : ""
             }`}
           >
-            <div className="grid grid-cols-4 gap-y-1.5 gap-x-4">
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: `repeat(${demoCols}, minmax(0, 1fr))`,
+                gridTemplateRows: demoRows > 0 ? `repeat(${demoRows}, minmax(0, auto))` : undefined,
+              }}
+              className="gap-y-1.5 gap-x-4"
+            >
               <div>
                 <span className="text-slate-600 font-semibold block text-[2.2mm] uppercase tracking-wide">
                   Patient Name
@@ -296,6 +285,15 @@ export default function PrintDiagnosticReport({
                   </span>
                 </div>
               )}
+
+              <div>
+                <span className="text-slate-600 font-semibold block text-[2.2mm] uppercase tracking-wide">
+                  Sample Type
+                </span>
+                <span style={{ color: inks.text }} className="font-medium block truncate">
+                  {sampleTypeLabel}
+                </span>
+              </div>
             </div>
           </section>
         );
@@ -309,28 +307,28 @@ export default function PrintDiagnosticReport({
               className="w-full text-left border-collapse bg-white"
             >
               <thead>
-                <tr className="border-y border-slate-500 bg-white font-bold uppercase tracking-wider text-[2.5mm] text-slate-800">
-                  <th className="py-1.5 px-2 w-[42%]">Investigation / Parameter</th>
-                  <th className="py-1.5 px-2 text-right w-[18%]">Observed Value</th>
+                <tr className="border-y border-slate-600 bg-slate-100/90 font-bold uppercase tracking-wider text-[2.5mm] text-slate-900">
+                  <th className="py-1.5 px-2 w-[42%]">Parameters</th>
+                  <th className="py-1.5 px-2 text-right w-[18%]">Value</th>
                   {config.toggles.showFlag && (
-                    <th className="py-1.5 px-2 text-center w-[10%]">Flag</th>
+                    <th className="py-1.5 px-2 text-center w-[10%]">H/L</th>
                   )}
                   {config.toggles.showUnit && (
-                    <th className="py-1.5 px-2 text-center w-[12%]">Units</th>
+                    <th className="py-1.5 px-2 text-center w-[12%]">Unit</th>
                   )}
                   {config.toggles.showRefInterval && (
-                    <th className="py-1.5 px-2 text-left w-[18%]">Reference Interval</th>
+                    <th className="py-1.5 px-2 text-left w-[18%]">Ref. Range</th>
                   )}
                 </tr>
               </thead>
               <tbody>
                 {items.map((item) => (
                   <Fragment key={item.id}>
-                    <tr className="bg-white border-b border-slate-400">
+                    <tr className="bg-white border-b border-slate-500">
                       <td
                         colSpan={5}
                         style={{ color: inks.accent }}
-                        className="pt-2 pb-1 px-2 font-bold uppercase tracking-wider text-[2.6mm]"
+                        className="pt-2 pb-1 px-2 font-extrabold uppercase tracking-wider text-[2.7mm]"
                       >
                         <div className="flex items-center justify-between">
                           <span>{item.ht_name}</span>
@@ -348,11 +346,11 @@ export default function PrintDiagnosticReport({
                         const isHeading = (st.st_type || "").toLowerCase() === "heading";
                         if (isHeading) {
                           return (
-                            <tr key={st.id || idx} className="border-b border-slate-200 bg-white">
+                            <tr key={st.id || idx} className="border-y border-slate-300 bg-slate-50/90">
                               <td
                                 colSpan={5}
-                                style={{ color: inks.accent }}
-                                className="pt-2 pb-0.5 px-2 pl-3 font-bold uppercase tracking-wider text-[2.4mm]"
+                                style={{ color: inks.text }}
+                                className="pt-1.5 pb-1 px-2 font-bold uppercase tracking-wider text-[2.45mm]"
                               >
                                 {st.st_name}
                               </td>
@@ -394,9 +392,9 @@ export default function PrintDiagnosticReport({
                             {config.toggles.showFlag && (
                               <td
                                 style={{ ...cellPadStyle, color: valColor }}
-                                className={`px-2 text-center text-[2.4mm] ${isHigh || isLow ? "font-bold" : "font-normal text-slate-600"}`}
+                                className={`px-2 text-center text-[2.4mm] ${isHigh || isLow ? "font-extrabold" : "font-normal text-slate-500"}`}
                               >
-                                {isHigh ? "HIGH ↑" : isLow ? "LOW ↓" : "Normal"}
+                                {isHigh ? "H" : isLow ? "L" : "—"}
                               </td>
                             )}
 
@@ -414,7 +412,7 @@ export default function PrintDiagnosticReport({
                                 style={cellPadStyle}
                                 className="px-2 font-mono text-slate-700 text-[2.5mm] whitespace-normal"
                               >
-                                {st.st_ref_ranges || "—"}
+                                {resolveGenderReferenceRange(st.st_ref_ranges, patient.patient_gender) || "—"}
                               </td>
                             )}
                           </tr>
@@ -427,10 +425,65 @@ export default function PrintDiagnosticReport({
                         </td>
                       </tr>
                     )}
+                    {item.ht_interpretation && (
+                      <tr className="bg-slate-50/50 border-b border-slate-200">
+                        <td colSpan={5} className="px-3 py-1.5 text-[2.4mm] text-slate-700 whitespace-pre-line">
+                          <span className="font-bold text-slate-800">Interpretation: </span>
+                          {item.ht_interpretation}
+                        </td>
+                      </tr>
+                    )}
                   </Fragment>
                 ))}
               </tbody>
             </table>
+
+            {/* CBC Analyzer Histograms & Scattergram (Auto-controlled by CBC Software selection) */}
+            {config.toggles.showCbcGraphs !== false &&
+              order.lis_cbc?.include_graphs &&
+              order.lis_cbc?.images &&
+              Object.keys(order.lis_cbc.images).length > 0 && (
+                <div className="mt-2.5 pt-2 border-t border-slate-300 break-inside-avoid">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span
+                      style={{ color: inks.accent }}
+                      className="text-[2.35mm] font-bold uppercase tracking-wider"
+                    >
+                      CBC Analyzer Histograms &amp; Scattergram
+                    </span>
+                    {order.lis_cbc.abs_unit && (
+                      <span className="text-[2.15mm] font-mono text-slate-500">
+                        ABS Unit: {order.lis_cbc.abs_unit}
+                        {order.lis_cbc.calc_mode === "calculated" ? " · Calculated ABS" : ""}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {Object.entries(order.lis_cbc.images).map(([label, rawImg]) => {
+                      if (!rawImg || typeof rawImg !== "string") return null;
+                      const src = rawImg.startsWith("data:image")
+                        ? rawImg
+                        : `data:image/png;base64,${rawImg}`;
+                      const cleanLabel = label.replace(/\.HS-MS BMP|\.BMP/gi, "").trim();
+                      return (
+                        <div
+                          key={label}
+                          className="rounded border border-slate-300 bg-white p-1.5 text-center"
+                        >
+                          <img
+                            src={src}
+                            alt={cleanLabel}
+                            className="w-full h-20 object-contain mx-auto"
+                          />
+                          <div className="mt-1 text-[2.15mm] font-semibold text-slate-700 truncate">
+                            {cleanLabel}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
           </main>
         );
 
@@ -517,7 +570,7 @@ export default function PrintDiagnosticReport({
 
   return (
     <div className="mx-auto flex flex-col items-center space-y-3 pb-8 w-full max-w-4xl print:max-w-none print:space-y-0 print:pb-0">
-      <div className="w-full flex items-center justify-between print:hidden bg-white px-4 py-2.5 rounded-xl border border-slate-200 shadow-2xs">
+      <div className="w-full flex flex-wrap items-center justify-between gap-2 print:hidden bg-white px-3 sm:px-4 py-2.5 rounded-xl border border-slate-200 shadow-2xs">
         <button
           type="button"
           onClick={onBack}
@@ -625,19 +678,21 @@ export default function PrintDiagnosticReport({
         </div>
       )}
 
-      <div
-        ref={reportRef}
-        id="diagnostic-report-sheet"
-        style={{
-          boxSizing: "border-box",
-        }}
-        className="w-full bg-white text-black border border-slate-300 p-6 sm:p-8 shadow-sm print:border-none print:shadow-none print:p-0"
-      >
-        <div className="space-y-1">
-          {headerBlocks.map((blk) => renderCustomBlock(blk))}
-          {config.sectionOrder.map((key) => renderSection(key))}
-          {bodyBlocks.map((blk) => renderCustomBlock(blk))}
-          {footerBlocks.map((blk) => renderCustomBlock(blk))}
+      <div className="w-full overflow-x-auto print:overflow-visible">
+        <div
+          ref={reportRef}
+          id="diagnostic-report-sheet"
+          style={{
+            boxSizing: "border-box",
+          }}
+          className="w-full min-w-[640px] sm:min-w-0 bg-white text-black border border-slate-300 p-4 sm:p-8 shadow-sm print:min-w-0 print:border-none print:shadow-none print:p-0"
+        >
+          <div className="space-y-1">
+            {headerBlocks.map((blk) => renderCustomBlock(blk))}
+            {config.sectionOrder.map((key) => renderSection(key))}
+            {bodyBlocks.map((blk) => renderCustomBlock(blk))}
+            {footerBlocks.map((blk) => renderCustomBlock(blk))}
+          </div>
         </div>
       </div>
 

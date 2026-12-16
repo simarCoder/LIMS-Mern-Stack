@@ -134,13 +134,16 @@ def create_test():
             """
             INSERT INTO head_tests (
                 ht_code, ht_name, ht_heading, ht_status, ht_amount,
-                ht_type, ht_ref_ranges, ht_interpretation
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ht_type, ht_ref_ranges, ht_interpretation,
+                ht_specimen_type, ht_sample_volume, ht_tat, ht_fasting_required, ht_notes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 values["ht_code"], values["ht_name"], values["ht_heading"],
                 values["ht_status"], values["ht_amount"], values["ht_type"],
                 values["ht_ref_ranges"], values["ht_interpretation"],
+                values["ht_specimen_type"], values["ht_sample_volume"],
+                values["ht_tat"], values["ht_fasting_required"], values["ht_notes"],
             ),
         )
         test_id = cursor.lastrowid
@@ -218,13 +221,17 @@ def update_test(test_id):
         connection.execute(
             """
             UPDATE head_tests SET ht_code = ?, ht_name = ?, ht_heading = ?, ht_status = ?,
-                ht_amount = ?, ht_type = ?, ht_ref_ranges = ?, ht_interpretation = ?
+                ht_amount = ?, ht_type = ?, ht_ref_ranges = ?, ht_interpretation = ?,
+                ht_specimen_type = ?, ht_sample_volume = ?, ht_tat = ?,
+                ht_fasting_required = ?, ht_notes = ?
             WHERE head_test_id = ?
             """,
             (
                 new_code, values["ht_name"], values["ht_heading"], values["ht_status"],
                 values["ht_amount"], values["ht_type"], values["ht_ref_ranges"],
-                values["ht_interpretation"], test_id,
+                values["ht_interpretation"], values["ht_specimen_type"],
+                values["ht_sample_volume"], values["ht_tat"],
+                values["ht_fasting_required"], values["ht_notes"], test_id,
             ),
         )
 

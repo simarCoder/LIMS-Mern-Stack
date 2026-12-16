@@ -4,6 +4,8 @@ from database import get_db
 from services.auth_middleware import login_required, role_required
 from services.common import api_error, utc_now, local_date_range_to_utc_bounds
 from services.orders_service import order_to_dict, orders_to_dicts
+from services.lis_service import get_latest_cbc_report_context
+from services.tests_service import validate_reference_range
 
 bp = Blueprint("diagnosis", __name__)
 
@@ -129,10 +131,25 @@ def list_diagnosis_orders():
 
         offset = (page - 1) * limit
         rows = connection.execute(
-            f"SELECT * FROM lab_orders WHERE {status_where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+            f"""
+            SELECT lab_orders.*,
+                CASE
+                    WHEN {is_verified_expr} THEN 'Verified'
+                    WHEN {is_in_progress_expr} THEN 'In Progress'
+                    ELSE 'Pending'
+                END AS computed_clinical_status
+            FROM lab_orders
+            WHERE {status_where}
+            ORDER BY created_at DESC, id DESC
+            LIMIT ? OFFSET ?
+            """,
             [*base_params, limit, offset],
         ).fetchall()
-        orders = orders_to_dicts(connection, rows)
+        # Queue view only needs patient, test codes, and status; full sub_tests load on open via /api/diagnosis/orders/:id
+        orders = orders_to_dicts(connection, rows, include_subtests=False)
+        for o, row in zip(orders, rows):
+            if row.get("computed_clinical_status"):
+                o["order_status"] = row["computed_clinical_status"]
         return jsonify({
             "items": orders,
             "total": total_for_status,
@@ -177,7 +194,11 @@ def get_diagnosis_order(order_id):
     ).fetchone()
     if row is None:
         return api_error("Diagnostic order not found.", 404)
-    return jsonify(order_to_dict(connection, row))
+    order_dict = order_to_dict(connection, row)
+    lis_cbc = get_latest_cbc_report_context(connection, order_dict["id"])
+    if lis_cbc is not None:
+        order_dict["lis_cbc"] = lis_cbc
+    return jsonify(order_dict)
 
 
 @bp.get("/api/diagnosis/patient/<int:patient_id>")
@@ -191,7 +212,11 @@ def get_diagnosis_by_patient(patient_id):
     ).fetchone()
     if row is None:
         return api_error("No diagnostic laboratory order found for this patient.", 404)
-    return jsonify(order_to_dict(connection, row))
+    order_dict = order_to_dict(connection, row)
+    lis_cbc = get_latest_cbc_report_context(connection, order_dict["id"])
+    if lis_cbc is not None:
+        order_dict["lis_cbc"] = lis_cbc
+    return jsonify(order_dict)
 
 
 @bp.put("/api/diagnosis/orders/<int:order_id>/results")
@@ -231,8 +256,9 @@ def update_diagnosis_order_results(order_id):
                 updates = ["result_value = ?", "result_notes = ?", "result_status = ?", "updated_at = ?"]
                 params = [val, notes, st_status, now]
                 if ref_ranges is not None:
+                    cleaned_ref = validate_reference_range(ref_ranges, label="Reference range")
                     updates.append("ref_ranges_snapshot = ?")
-                    params.append(str(ref_ranges).strip())
+                    params.append(cleaned_ref)
                 if unit is not None:
                     updates.append("unit_snapshot = ?")
                     params.append(str(unit).strip())
@@ -243,19 +269,36 @@ def update_diagnosis_order_results(order_id):
                     params,
                 )
 
-        # 2. Update order-level doctor remarks and order status
+        # 2. Update order-level doctor remarks and order_status
         if doctor_remarks is not None:
             connection.execute(
                 "UPDATE lab_orders SET doctor_remarks = ? WHERE id = ?",
                 (str(doctor_remarks).strip(), order_id),
             )
+        if row["order_status"] != "Verified":
+            has_entered = connection.execute(
+                f"SELECT 1 FROM lab_orders WHERE id = ? AND ({_HAS_ENTERED_SUBTEST_SQL})",
+                (order_id,),
+            ).fetchone()
+            next_order_status = "In Progress" if has_entered else "Pending"
+            connection.execute(
+                "UPDATE lab_orders SET order_status = ? WHERE id = ? AND order_status != 'Verified'",
+                (next_order_status, order_id),
+            )
 
         connection.commit()
         updated_row = connection.execute("SELECT * FROM lab_orders WHERE id = ?", (order_id,)).fetchone()
+        order_dict = order_to_dict(connection, updated_row)
+        lis_cbc = get_latest_cbc_report_context(connection, order_dict["id"])
+        if lis_cbc is not None:
+            order_dict["lis_cbc"] = lis_cbc
         return jsonify({
             "message": "Diagnostic results saved successfully.",
-            "order": order_to_dict(connection, updated_row),
+            "order": order_dict,
         }), 200
+    except ValueError as exc:
+        connection.rollback()
+        return api_error(str(exc), 400)
     except (sqlite3.Error, Exception) as exc:
         connection.rollback()
         current_app.logger.exception("Diagnostic results batch update failed")
@@ -281,9 +324,13 @@ def sync_diagnosis_order_catalogue(order_id):
     connection.commit()
 
     updated_row = connection.execute("SELECT * FROM lab_orders WHERE id = ?", (order_id,)).fetchone()
+    order_dict = order_to_dict(connection, updated_row)
+    lis_cbc = get_latest_cbc_report_context(connection, order_dict["id"])
+    if lis_cbc is not None:
+        order_dict["lis_cbc"] = lis_cbc
     return jsonify({
         "message": "Reference ranges and test parameters synchronized with catalogue.",
-        "order": order_to_dict(connection, updated_row),
+        "order": order_dict,
     }), 200
 
 
@@ -325,9 +372,13 @@ def verify_diagnosis_order(order_id):
 
         connection.commit()
         updated_row = connection.execute("SELECT * FROM lab_orders WHERE id = ?", (order_id,)).fetchone()
+        order_dict = order_to_dict(connection, updated_row)
+        lis_cbc = get_latest_cbc_report_context(connection, order_dict["id"])
+        if lis_cbc is not None:
+            order_dict["lis_cbc"] = lis_cbc
         return jsonify({
             "message": "Diagnostic report verified and signed off.",
-            "order": order_to_dict(connection, updated_row),
+            "order": order_dict,
         }), 200
     except (sqlite3.Error, Exception) as exc:
         connection.rollback()
@@ -369,6 +420,27 @@ def save_subtest_result(row_id):
             """,
             (value.strip(), notes.strip() or None, status_value, utc_now(), row_id),
         )
+        parent_row = connection.execute(
+            """
+            SELECT o.id, o.order_status
+            FROM lab_orders o
+            JOIN lab_order_items i ON i.order_id = o.id
+            JOIN lab_order_subtests s ON s.order_item_id = i.id
+            WHERE s.id = ?
+            LIMIT 1
+            """,
+            (row_id,),
+        ).fetchone()
+        if parent_row and parent_row["order_status"] != "Verified":
+            has_entered = connection.execute(
+                f"SELECT 1 FROM lab_orders WHERE id = ? AND ({_HAS_ENTERED_SUBTEST_SQL})",
+                (parent_row["id"],),
+            ).fetchone()
+            next_status = "In Progress" if has_entered else "Pending"
+            connection.execute(
+                "UPDATE lab_orders SET order_status = ? WHERE id = ? AND order_status != 'Verified'",
+                (next_status, parent_row["id"]),
+            )
         connection.commit()
         return jsonify({"message": "Result saved."})
     except sqlite3.Error:

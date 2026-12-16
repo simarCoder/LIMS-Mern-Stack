@@ -11,7 +11,7 @@ def health_check():
         db = get_db()
         db.execute("SELECT 1").fetchone()
         engine = "postgresql" if is_postgres_configured() else "sqlite"
-        target = DATABASE_URL.split("@")[-1] if is_postgres_configured() else str(DATABASE_PATH)
+        target = DATABASE_URL.split("@")[-1].split("?")[0] if is_postgres_configured() else str(DATABASE_PATH)
         return jsonify({"status": "ok", "database": "connected", "engine": engine, "target": target})
     except Exception:
         current_app.logger.exception("Database health check failed")

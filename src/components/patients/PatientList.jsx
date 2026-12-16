@@ -63,7 +63,8 @@ export default function PatientList({
               />
               <input
                 type="text"
-                placeholder="Search by name, PT ID, phone..."
+                data-shortcut-search="true"
+                placeholder="Search by name, PT ID, phone... (/)"
                 value={search}
                 onChange={(e) => onSearchChange(e.target.value)}
                 onKeyDown={(e) => {
@@ -184,7 +185,113 @@ export default function PatientList({
         </div>
       ) : patients.length > 0 ? (
         <>
-          <div className="overflow-x-auto">
+          {/* Mobile Card View (< md) */}
+          <div className="md:hidden divide-y divide-slate-200">
+            {patients.map((p) => {
+              const dueAmt = Number(p.due_amount || 0);
+              const paidAmt = Number(p.paid_amount || 0);
+              const totalAmt = Number(p.total_amount || 0);
+              const fmt = (n) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+              return (
+                <div key={p.id} className="p-3.5 space-y-2.5 bg-white">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="inline-flex rounded-md bg-teal-50 border border-teal-200 px-2 py-0.5 text-xs font-bold text-teal-800 font-mono">
+                          {p.patientId || `P${p.id}`}
+                        </span>
+                        <span className="font-bold text-slate-900 text-sm truncate">
+                          {p.honorific_title ? `${p.honorific_title} ` : ""}
+                          {p.patient_name}
+                        </span>
+                      </div>
+                      <div className="mt-1 text-xs text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span>{p.patient_age} {p.patient_age_type} · {p.patient_gender}</span>
+                        {p.patient_phone && (
+                          <span className="inline-flex items-center gap-1 font-semibold text-slate-800">
+                            <Phone size={11} className="text-slate-400" />
+                            {p.patient_phone}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {p.sample_collected ? (
+                      <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-300 px-2 py-0.5 text-[10.5px] font-bold text-emerald-800">
+                        Verified
+                      </span>
+                    ) : (
+                      <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-300 px-2 py-0.5 text-[10.5px] font-bold text-amber-800">
+                        Pending
+                      </span>
+                    )}
+                  </div>
+
+                  {p.test_codes && p.test_codes.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {p.test_codes.map((code) => (
+                        <span
+                          key={code}
+                          className="inline-block rounded bg-teal-50 border border-teal-200/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-teal-800 uppercase"
+                        >
+                          {code}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {totalAmt > 0 && (
+                    <div className="flex items-center justify-between text-[11px] font-mono bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-200/80">
+                      <span className="text-slate-600">Total {fmt(totalAmt)}</span>
+                      <span className="font-semibold text-emerald-700">Paid {fmt(paidAmt)}</span>
+                      {dueAmt > 0.009 ? (
+                        <span className="font-bold text-rose-700">Due {fmt(dueAmt)}</span>
+                      ) : (
+                        <span className="font-bold text-emerald-700">Cleared</span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-4 gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => onViewReceipt?.(p)}
+                      className="inline-flex items-center justify-center gap-1 rounded-lg border border-teal-200 bg-teal-50 py-2 text-[11px] font-bold text-teal-800 cursor-pointer"
+                    >
+                      <FileText size={13} />
+                      <span>Receipt</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDiagnosis?.(p)}
+                      className="inline-flex items-center justify-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 py-2 text-[11px] font-bold text-indigo-800 cursor-pointer"
+                    >
+                      <Stethoscope size={13} />
+                      <span>Report</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onEdit(p)}
+                      className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white py-2 text-[11px] font-bold text-slate-700 cursor-pointer"
+                    >
+                      <Pencil size={12} />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteCandidate(p)}
+                      className="inline-flex items-center justify-center gap-1 rounded-lg border border-rose-200 bg-white py-2 text-[11px] font-bold text-rose-600 cursor-pointer"
+                    >
+                      <Trash2 size={12} />
+                      <span>Delete</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-300 bg-slate-200/70 text-xs font-bold uppercase tracking-wider text-slate-700">
                 <tr>

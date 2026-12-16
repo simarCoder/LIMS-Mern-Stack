@@ -29,45 +29,28 @@ import {
   invalidateDomainCache,
   saveViewState,
   setCachedBatch,
+  getCachedOrderResults,
+  setCachedOrderResults,
+  invalidateOrderResultsCache,
 } from "../utils/limsCache";
 import PrintDiagnosticReport from "./diagnosis/PrintDiagnosticReport";
 import DateFilterBar from "./common/DateFilterBar";
 import PaginationBar from "./common/PaginationBar";
+import { useFeedback } from "../hooks/useFeedback";
+import FeedbackBanner from "./common/FeedbackBanner";
+import {
+  evaluateAbnormalValue,
+  resolveGenderReferenceRange,
+  validateReferenceRange,
+  normalizeReferenceRange,
+} from "../utils/referenceRange";
 
 const inputClass =
   "w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs sm:text-sm text-slate-900 outline-none transition focus:border-teal-600 focus:ring-1 focus:ring-teal-600 font-mono";
 
-// Clinical abnormality evaluation helper
-function evaluateAbnormal(val, refRange) {
-  if (!val || !refRange) return null;
-  const clean = String(val).trim().replace(/,/g, "");
-  const num = parseFloat(clean);
-  if (Number.isNaN(num)) return null;
-
-  const rangeMatch = refRange.match(/([\d.]+)\s*-\s*([\d.]+)/);
-  if (rangeMatch) {
-    const min = parseFloat(rangeMatch[1]);
-    const max = parseFloat(rangeMatch[2]);
-    if (!Number.isNaN(min) && num < min) return { flag: "LOW", label: "Low ↓", color: "bg-blue-50 text-blue-700 border-blue-200" };
-    if (!Number.isNaN(max) && num > max) return { flag: "HIGH", label: "High ↑", color: "bg-rose-50 text-rose-700 border-rose-200" };
-    return { flag: "NORMAL", label: "Normal", color: "bg-emerald-50 text-emerald-700 border-emerald-200" };
-  }
-
-  const lessMatch = refRange.match(/(?:<|<=|up to)\s*([\d.]+)/i);
-  if (lessMatch) {
-    const max = parseFloat(lessMatch[1]);
-    if (!Number.isNaN(max) && num > max) return { flag: "HIGH", label: "High ↑", color: "bg-rose-50 text-rose-700 border-rose-200" };
-    return { flag: "NORMAL", label: "Normal", color: "bg-emerald-50 text-emerald-700 border-emerald-200" };
-  }
-
-  const greaterMatch = refRange.match(/(?:>|>=)\s*([\d.]+)/i);
-  if (greaterMatch) {
-    const min = parseFloat(greaterMatch[1]);
-    if (!Number.isNaN(min) && num < min) return { flag: "LOW", label: "Low ↓", color: "bg-blue-50 text-blue-700 border-blue-200" };
-    return { flag: "NORMAL", label: "Normal", color: "bg-emerald-50 text-emerald-700 border-emerald-200" };
-  }
-
-  return null;
+// Clinical abnormality evaluation helper (gender-aware)
+function evaluateAbnormal(val, refRange, gender) {
+  return evaluateAbnormalValue(val, refRange, gender);
 }
 
 export default function Diagnosis({ route, navigateTo, user }) {
@@ -97,11 +80,13 @@ export default function Diagnosis({ route, navigateTo, user }) {
   const [isSaving, setIsSaving] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [feedback, setFeedback] = useState({ type: "", message: "" });
+  const { feedback, setFeedback, clearFeedback } = useFeedback();
   const [viewMode, setViewMode] = useState("entry");
+  const [selectedTestItemId, setSelectedTestItemId] = useState(null);
   const searchDebounceRef = useRef(null);
   const resultInputRefs = useRef([]);
   const remarksRef = useRef(null);
+  const rightPaneRef = useRef(null);
 
   useEffect(() => {
     saveViewState("diagnosis", { dateRange, search: query, activeTab, page });
@@ -213,17 +198,26 @@ export default function Diagnosis({ route, navigateTo, user }) {
   useEffect(() => {
     if (route?.page === "Diagnosis") {
       if (route.id) {
-        setLoading(true);
+        const cachedOrder = getCachedOrderResults(route.id);
+        if (cachedOrder) {
+          setActiveOrder(cachedOrder);
+          setViewMode(route.sub === "report" ? "report" : "entry");
+        } else {
+          setLoading(true);
+        }
         fetchDiagnosisOrder(route.id)
           .then((orderData) => {
             setActiveOrder(orderData);
+            setCachedOrderResults(orderData?.id || route.id, orderData);
             setViewMode(route.sub === "report" ? "report" : "entry");
           })
           .catch((err) => {
-            setFeedback({
-              type: "error",
-              message: err.message || "Failed to load selected diagnostic order.",
-            });
+            if (!cachedOrder) {
+              setFeedback({
+                type: "error",
+                message: err.message || "Failed to load selected diagnostic order.",
+              });
+            }
           })
           .finally(() => setLoading(false));
       } else if (route.patientId || (route.sub === "patient" && route.patientId)) {
@@ -232,6 +226,9 @@ export default function Diagnosis({ route, navigateTo, user }) {
         fetchDiagnosisByPatient(targetPatientId)
           .then((orderData) => {
             setActiveOrder(orderData);
+            if (orderData?.id) {
+              setCachedOrderResults(orderData.id, orderData);
+            }
             setViewMode(route.sub === "report" ? "report" : "entry");
           })
           .catch((err) => {
@@ -261,7 +258,11 @@ export default function Diagnosis({ route, navigateTo, user }) {
 
   // Select an order to work on
   function selectOrder(order, mode = "entry") {
-    setActiveOrder(order);
+    const cachedOrder = order?.id ? getCachedOrderResults(order.id) : null;
+    setActiveOrder(cachedOrder || order);
+    if (order?.id && !cachedOrder) {
+      setCachedOrderResults(order.id, order);
+    }
     setViewMode(mode);
     if (mode === "report") {
       navigateTo?.(`/diagnosis/${order.id}/report`);
@@ -307,22 +308,83 @@ export default function Diagnosis({ route, navigateTo, user }) {
     setActiveOrder((prev) => (prev ? { ...prev, doctor_remarks: text } : prev));
   }
 
+  // Keyboard shortcut: Ctrl+S / Cmd+S saves results while in Diagnosis entry view
+  useEffect(() => {
+    if (!activeOrder || viewMode !== "entry") return undefined;
+    function onKeyDown(e) {
+      if ((e.ctrlKey || e.metaKey) && (e.key || "").toLowerCase() === "s") {
+        e.preventDefault();
+        if (!isSaving) {
+          void handleSaveResults();
+        }
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
+
+  // Refresh active order from server (useful right after Erba H560 analyzer pushes CBC results)
+  async function handleRefreshActiveOrder() {
+    if (!activeOrder?.id) return;
+    setIsSyncing(true);
+    try {
+      const fresh = await fetchDiagnosisOrder(activeOrder.id);
+      if (fresh) {
+        setActiveOrder(fresh);
+        setCachedOrderResults(fresh.id, fresh);
+        invalidateDomainCache("diagnosis");
+        setFeedback({
+          type: "success",
+          message: "Loaded latest order & analyzer results.",
+        });
+      }
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message: err.message || "Could not refresh order results.",
+      });
+    } finally {
+      setIsSyncing(false);
+    }
+  }
+
   // Batch Save all sub-tests, custom reference ranges/units, and remarks in one go
   async function handleSaveResults() {
     if (!activeOrder) return;
+    invalidateOrderResultsCache(activeOrder.id);
     setIsSaving(true);
     setFeedback({ type: "", message: "" });
 
+    const invalidRefs = [];
     const allSubtests = activeOrder.items.flatMap((item) =>
-      item.sub_tests.map((st) => ({
-        id: st.id,
-        result_value: st.result_value || "",
-        result_notes: st.result_notes || "",
-        st_ref_ranges: st.st_ref_ranges ?? "",
-        st_unit: st.st_unit ?? "",
-        result_status: st.result_status || (st.result_value ? "Entered" : "Pending"),
-      }))
+      item.sub_tests.map((st) => {
+        const isHeading = (st.st_type || "").toLowerCase() === "heading";
+        const refVal = st.st_ref_ranges ?? "";
+        if (!isHeading && refVal) {
+          const check = validateReferenceRange(refVal);
+          if (!check.valid) {
+            invalidRefs.push(`${st.st_name}: ${check.errors[0]}`);
+          }
+        }
+        return {
+          id: st.id,
+          result_value: st.result_value || "",
+          result_notes: st.result_notes || "",
+          st_ref_ranges: isHeading ? refVal : normalizeReferenceRange(refVal),
+          st_unit: st.st_unit ?? "",
+          result_status: st.result_status || (st.result_value ? "Entered" : "Pending"),
+        };
+      })
     );
+
+    if (invalidRefs.length > 0) {
+      setIsSaving(false);
+      setFeedback({
+        type: "error",
+        message: `Invalid reference range format — ${invalidRefs[0]}`,
+      });
+      return;
+    }
 
     try {
       const res = await updateDiagnosisOrderResults(activeOrder.id, {
@@ -396,7 +458,11 @@ export default function Diagnosis({ route, navigateTo, user }) {
             navigateTo?.(`/diagnosis/${activeOrder.id}`);
           }
         }}
-        onOpenDesigner={() => navigateTo?.("/settings")}
+        onOpenDesigner={
+          (user?.role || "").toLowerCase() === "developer"
+            ? () => navigateTo?.("/settings")
+            : undefined
+        }
         onOpenCollection={() => navigateTo?.("/collection")}
       />
     );
@@ -411,9 +477,19 @@ export default function Diagnosis({ route, navigateTo, user }) {
     const role = (user?.role || "user").toLowerCase();
     const canVerify = role === "admin" || role === "developer";
 
-    // Build flat ordered index for fillable (non-Heading) result inputs so Enter/Tab jumps cleanly
+    const activePanelId =
+      items.some((it) => it.id === selectedTestItemId)
+        ? selectedTestItemId
+        : items[0]?.id || null;
+
+    // Show ONLY the currently selected test's sub-tests/parameters on the right side
+    const visibleItems = activePanelId
+      ? items.filter((it) => it.id === activePanelId)
+      : [];
+
+    // Build flat ordered index for fillable (non-Heading) result inputs of the active test
     const fillableKeys = [];
-    for (const it of items) {
+    for (const it of visibleItems) {
       for (const st of it.sub_tests || []) {
         if ((st.st_type || "").toLowerCase() !== "heading") {
           fillableKeys.push(`${it.id}_${st.id}`);
@@ -421,6 +497,13 @@ export default function Diagnosis({ route, navigateTo, user }) {
       }
     }
     const fillableIndexMap = new Map(fillableKeys.map((k, idx) => [k, idx]));
+
+    function selectTestPanel(itemId) {
+      setSelectedTestItemId(itemId);
+      if (rightPaneRef.current) {
+        rightPaneRef.current.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    }
 
     function handleResultKeyDown(e, flatIdx) {
       if (e.key !== "Enter") return;
@@ -479,7 +562,18 @@ export default function Diagnosis({ route, navigateTo, user }) {
           </div>
 
           {/* Action Buttons */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleRefreshActiveOrder}
+              disabled={isSyncing}
+              title="Pull latest results (including Erba H560 analyzer sync)"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 shadow-2xs transition cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw size={14} className={isSyncing ? "animate-spin text-teal-600" : "text-teal-600"} />
+              <span>Pull Results</span>
+            </button>
+
             <button
               type="button"
               onClick={handleSyncCatalogue}
@@ -561,40 +655,182 @@ export default function Diagnosis({ route, navigateTo, user }) {
         )}
 
         {/* Global Feedback Banner */}
-        {feedback.message && (
-          <div
-            role={feedback.type === "error" ? "alert" : "status"}
-            className={`flex items-center justify-between rounded-lg border px-3.5 py-2.5 text-xs font-semibold ${
-              feedback.type === "error"
-                ? "border-rose-200 bg-rose-50 text-rose-800"
-                : "border-emerald-200 bg-emerald-50 text-emerald-800"
-            }`}
-          >
-            <div className="flex items-center gap-2">
-              {feedback.type === "error" ? (
-                <AlertCircle size={15} className="shrink-0 text-rose-600" />
-              ) : (
-                <CheckCircle2 size={15} className="shrink-0 text-emerald-600" />
+        <FeedbackBanner feedback={feedback} onDismiss={clearFeedback} compact />
+
+        {/* Automatic CBC Software Selections Banner */}
+        {activeOrder.lis_cbc && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-teal-200 bg-teal-50/70 px-3.5 py-2 text-xs text-teal-950">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-bold uppercase tracking-wider text-[10.5px] text-teal-800">
+                CBC Online Sync ({activeOrder.lis_cbc.analyzer_model || "Erba H560"}):
+              </span>
+              <span className="rounded bg-white border border-teal-200 px-2 py-0.5 text-[11px] font-semibold">
+                Graphs: {activeOrder.lis_cbc.include_graphs ? "Included" : "Off"}
+              </span>
+              <span className="rounded bg-white border border-teal-200 px-2 py-0.5 text-[11px] font-semibold">
+                Calculation:{" "}
+                {activeOrder.lis_cbc.calc_mode === "calculated"
+                  ? "CBC Software Edited ABS"
+                  : "Analyzer Direct"}
+              </span>
+              {activeOrder.lis_cbc.abs_unit && (
+                <span className="rounded bg-white border border-teal-200 px-2 py-0.5 text-[11px] font-mono font-semibold">
+                  ABS Unit: {activeOrder.lis_cbc.abs_unit}
+                </span>
               )}
-              <span>{feedback.message}</span>
             </div>
-            <button
-              type="button"
-              onClick={() => setFeedback({ type: "", message: "" })}
-              className="text-xs font-bold opacity-60 hover:opacity-100 cursor-pointer"
-            >
-              Dismiss
-            </button>
+            <span className="text-[10.5px] text-teal-700 font-medium">
+              Auto-selected from CBC software
+            </span>
           </div>
         )}
 
-        {/* Investigation Test Panels */}
-        <div className="space-y-4">
-          {items.map((item) => (
-            <div
-              key={item.id}
-              className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden"
-            >
+        {/* Mobile Quick Test Jump Strip (< lg) */}
+        {items.length > 1 && (
+          <div className="lg:hidden flex items-center gap-1.5 overflow-x-auto pb-1">
+            {items.map((it) => {
+              const fillable = (it.sub_tests || []).filter(
+                (st) => (st.st_type || "").toLowerCase() !== "heading",
+              );
+              const filled = fillable.filter((st) => String(st.result_value || "").trim()).length;
+              const isAct = activePanelId === it.id;
+              return (
+                <button
+                  key={it.id}
+                  type="button"
+                  onClick={() => selectTestPanel(it.id)}
+                  className={`shrink-0 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition cursor-pointer ${
+                    isAct
+                      ? "border-teal-600 bg-teal-600 text-white shadow-2xs"
+                      : "border-slate-200 bg-white text-slate-700"
+                  }`}
+                >
+                  <span className="uppercase">{it.ht_code}</span>
+                  <span
+                    className={`rounded px-1 text-[10px] font-mono ${
+                      isAct ? "bg-teal-800 text-white" : "bg-slate-100 text-slate-600"
+                    }`}
+                  >
+                    {filled}/{fillable.length}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Two-Pane Result Entry Layout: Stationary Left Test List + Scrollable Right Parameters */}
+        <div className="flex flex-col lg:flex-row lg:items-start gap-4">
+          {/* Left Sticky Column: All Prescribed Tests for This Patient */}
+          <aside className="hidden lg:flex lg:w-72 xl:w-80 shrink-0 lg:sticky lg:top-4 lg:max-h-[calc(100vh-11.5rem)] flex-col rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/90 px-3.5 py-2.5">
+              <div>
+                <span className="text-[11px] font-black uppercase tracking-wider text-slate-800 block">
+                  Patient Tests ({items.length})
+                </span>
+                <span className="text-[10px] text-slate-500">
+                  Select a test to enter its parameters
+                </span>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto divide-y divide-slate-100 p-2 space-y-1">
+              {items.map((it, idx) => {
+                const fillable = (it.sub_tests || []).filter(
+                  (st) => (st.st_type || "").toLowerCase() !== "heading",
+                );
+                const filled = fillable.filter((st) => String(st.result_value || "").trim()).length;
+                const total = fillable.length;
+                const pct = total > 0 ? Math.round((filled / total) * 100) : 0;
+                const isComplete = total > 0 && filled === total;
+                const isActive = activePanelId === it.id;
+
+                return (
+                  <button
+                    key={it.id}
+                    type="button"
+                    onClick={() => selectTestPanel(it.id)}
+                    className={`w-full text-left rounded-xl border p-2.5 transition cursor-pointer ${
+                      isActive
+                        ? "border-teal-600 bg-teal-50/80 shadow-2xs ring-1 ring-teal-500/20"
+                        : "border-transparent hover:border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono text-[10px] font-bold text-slate-400">
+                            {idx + 1}.
+                          </span>
+                          <span
+                            className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                              isActive
+                                ? "bg-teal-600 text-white"
+                                : "bg-slate-100 text-slate-700"
+                            }`}
+                          >
+                            {it.ht_code}
+                          </span>
+                        </div>
+                        <div
+                          className={`mt-1 text-xs font-bold leading-snug ${
+                            isActive ? "text-teal-950" : "text-slate-800"
+                          }`}
+                        >
+                          {it.ht_name}
+                        </div>
+                      </div>
+
+                      <span
+                        className={`shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                          isComplete
+                            ? "bg-emerald-100 text-emerald-800"
+                            : filled > 0
+                            ? "bg-blue-100 text-blue-800"
+                            : "bg-slate-100 text-slate-600"
+                        }`}
+                      >
+                        {filled}/{total}
+                      </span>
+                    </div>
+
+                    <div className="mt-2 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all ${
+                          isComplete ? "bg-emerald-500" : "bg-teal-500"
+                        }`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="border-t border-slate-200 bg-slate-50/70 p-2">
+              <button
+                type="button"
+                onClick={() => {
+                  remarksRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+                  remarksRef.current?.focus();
+                }}
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100 transition cursor-pointer text-center"
+              >
+                Jump to Pathologist Remarks ↓
+              </button>
+            </div>
+          </aside>
+
+          {/* Right Scrollable Column: Selected Test Parameters & Values Only */}
+          <div
+            ref={rightPaneRef}
+            className="flex-1 min-w-0 space-y-4 lg:max-h-[calc(100vh-11.5rem)] lg:overflow-y-auto lg:pr-1"
+          >
+            {visibleItems.map((item) => (
+              <div
+                key={item.id}
+                className="rounded-xl border border-teal-300 bg-white shadow-2xs overflow-hidden transition"
+              >
               {/* Test Panel Header */}
               <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50/70 px-4 py-2.5">
                 <div className="flex items-center gap-2">
@@ -640,24 +876,37 @@ export default function Diagnosis({ route, navigateTo, user }) {
                       );
                     }
 
-                    const abnormal = evaluateAbnormal(st.result_value, st.st_ref_ranges);
+                    const patientGender = activeOrder?.patient?.patient_gender;
+                    const resolvedRange = resolveGenderReferenceRange(st.st_ref_ranges, patientGender);
+                    const refCheck = validateReferenceRange(st.st_ref_ranges);
+                    const abnormal = evaluateAbnormal(st.result_value, st.st_ref_ranges, patientGender);
                     const flatIdx = fillableIndexMap.get(`${item.id}_${st.id}`) ?? 0;
 
                     return (
                       <div
                         key={st.id}
-                        className="grid grid-cols-1 md:grid-cols-12 gap-2 md:gap-3 items-center px-4 py-2.5 hover:bg-slate-50/50 transition-colors"
+                        className="grid grid-cols-2 md:grid-cols-12 gap-2 md:gap-3 items-center px-3 sm:px-4 py-3 md:py-2.5 hover:bg-slate-50/50 transition-colors"
                       >
                         {/* Parameter Name */}
-                        <div className="col-span-3">
-                          <span className="font-bold text-xs text-slate-800 block">{st.st_name}</span>
-                          {st.st_method && (
-                            <span className="text-[10px] text-slate-400 block">Method: {st.st_method}</span>
+                        <div className="col-span-2 md:col-span-3 flex items-center justify-between gap-2 md:block">
+                          <div>
+                            <span className="font-bold text-xs text-slate-800 block">{st.st_name}</span>
+                            {st.st_method && (
+                              <span className="text-[10px] text-slate-400 block">Method: {st.st_method}</span>
+                            )}
+                          </div>
+                          {abnormal && (
+                            <span className={`md:hidden shrink-0 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold border ${abnormal.color}`}>
+                              {abnormal.label}
+                            </span>
                           )}
                         </div>
 
                         {/* Result Value Input (Enter / Tab jumps directly to next Result Value) */}
-                        <div className="col-span-2">
+                        <div className="col-span-1 md:col-span-2">
+                          <label className="block md:hidden text-[10px] font-bold uppercase text-slate-400 mb-0.5">
+                            Result
+                          </label>
                           <input
                             ref={(el) => {
                               resultInputRefs.current[flatIdx] = el;
@@ -673,23 +922,68 @@ export default function Diagnosis({ route, navigateTo, user }) {
                           />
                         </div>
 
-                        {/* Reference Range (tabIndex=-1 so Tab skips straight to next Result Value) */}
-                        <div className="col-span-2">
+                        {/* Reference Range (auto-selected for patient gender; tabIndex=-1) */}
+                        <div className="col-span-1 md:col-span-2 space-y-1">
+                          <label className="block md:hidden text-[10px] font-bold uppercase text-slate-400 mb-0.5">
+                            Ref Range
+                          </label>
                           <input
                             type="text"
                             tabIndex={-1}
-                            value={st.st_ref_ranges || ""}
+                            value={resolvedRange}
                             onChange={(e) =>
                               handleParameterChange(item.id, st.id, "st_ref_ranges", e.target.value)
                             }
-                            placeholder="Ref. range"
-                            className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-mono text-slate-700 outline-none transition focus:border-teal-600 focus:ring-1 focus:ring-teal-600 hover:border-slate-300"
-                            title="Reference range (click to edit)"
+                            onBlur={(e) =>
+                              handleParameterChange(
+                                item.id,
+                                st.id,
+                                "st_ref_ranges",
+                                normalizeReferenceRange(e.target.value),
+                              )
+                            }
+                            placeholder="Min - Max (e.g. 13.0 - 17.0)"
+                            className={`w-full rounded-lg border bg-white px-2 py-1.5 text-xs font-mono text-slate-700 outline-none transition focus:ring-1 ${
+                              !refCheck.valid
+                                ? "border-rose-400 bg-rose-50/60 focus:border-rose-600 focus:ring-rose-600"
+                                : "border-slate-200 focus:border-teal-600 focus:ring-teal-600 hover:border-slate-300"
+                            }`}
+                            title={
+                              patientGender
+                                ? `Showing ${patientGender} reference range (Format: Min - Max)`
+                                : "Reference range (Format: Min - Max)"
+                            }
                           />
+                          {!refCheck.valid && (
+                            <div className="flex items-center justify-between gap-1 text-[10px] text-rose-700 leading-tight">
+                              <span className="truncate" title={refCheck.errors[0]}>
+                                Use Min - Max (not &gt; or &lt;)
+                              </span>
+                              {refCheck.suggestion && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleParameterChange(
+                                      item.id,
+                                      st.id,
+                                      "st_ref_ranges",
+                                      refCheck.suggestion,
+                                    )
+                                  }
+                                  className="shrink-0 rounded bg-rose-600 px-1.5 py-0.5 font-bold text-white hover:bg-rose-700 cursor-pointer"
+                                >
+                                  Fix
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
 
                         {/* Unit (tabIndex=-1) */}
-                        <div className="col-span-1 text-center">
+                        <div className="col-span-1 md:col-span-1 text-left md:text-center">
+                          <label className="block md:hidden text-[10px] font-bold uppercase text-slate-400 mb-0.5">
+                            Unit
+                          </label>
                           <input
                             type="text"
                             tabIndex={-1}
@@ -698,13 +992,13 @@ export default function Diagnosis({ route, navigateTo, user }) {
                               handleParameterChange(item.id, st.id, "st_unit", e.target.value)
                             }
                             placeholder="Unit"
-                            className="w-full text-center rounded-lg border border-slate-200 bg-white px-1 py-1.5 text-xs font-mono text-slate-700 outline-none transition focus:border-teal-600 focus:ring-1 focus:ring-teal-600 hover:border-slate-300"
+                            className="w-full text-left md:text-center rounded-lg border border-slate-200 bg-white px-2 md:px-1 py-1.5 text-xs font-mono text-slate-700 outline-none transition focus:border-teal-600 focus:ring-1 focus:ring-teal-600 hover:border-slate-300"
                             title="Unit (click to edit)"
                           />
                         </div>
 
-                        {/* Flag Badge */}
-                        <div className="col-span-1 text-center">
+                        {/* Flag Badge (desktop) */}
+                        <div className="hidden md:block md:col-span-1 text-center">
                           {abnormal ? (
                             <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold border ${abnormal.color}`}>
                               {abnormal.label}
@@ -715,7 +1009,10 @@ export default function Diagnosis({ route, navigateTo, user }) {
                         </div>
 
                         {/* Notes (tabIndex=-1) */}
-                        <div className="col-span-2">
+                        <div className="col-span-1 md:col-span-2">
+                          <label className="block md:hidden text-[10px] font-bold uppercase text-slate-400 mb-0.5">
+                            Notes
+                          </label>
                           <input
                             type="text"
                             tabIndex={-1}
@@ -724,19 +1021,19 @@ export default function Diagnosis({ route, navigateTo, user }) {
                               handleParameterChange(item.id, st.id, "result_notes", e.target.value)
                             }
                             placeholder="Notes"
-                            className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 outline-none focus:border-teal-600"
+                            className="w-full rounded border border-slate-200 bg-white px-2 py-1.5 md:py-1 text-xs text-slate-800 outline-none focus:border-teal-600"
                           />
                         </div>
 
                         {/* Status (tabIndex=-1) */}
-                        <div className="col-span-1 text-right">
+                        <div className="col-span-2 md:col-span-1 text-left md:text-right">
                           <select
                             tabIndex={-1}
                             value={st.result_status || "Pending"}
                             onChange={(e) =>
                               handleParameterChange(item.id, st.id, "result_status", e.target.value)
                             }
-                            className="rounded border border-slate-200 bg-white px-1.5 py-1 text-[11px] font-bold text-slate-800 outline-none focus:border-teal-600 cursor-pointer"
+                            className="w-full md:w-auto rounded border border-slate-200 bg-white px-2 md:px-1.5 py-1.5 md:py-1 text-[11px] font-bold text-slate-800 outline-none focus:border-teal-600 cursor-pointer"
                           >
                             <option value="Pending">Pending</option>
                             <option value="Entered">Entered</option>
@@ -753,21 +1050,22 @@ export default function Diagnosis({ route, navigateTo, user }) {
                 </div>
               )}
             </div>
-          ))}
+            ))}
 
-          {/* Pathologist Doctor Remarks */}
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs space-y-2">
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
-              Pathologist Interpretation & Remarks
-            </label>
-            <textarea
-              ref={remarksRef}
-              rows={3}
-              value={activeOrder.doctor_remarks || ""}
-              onChange={(e) => handleRemarksChange(e.target.value)}
-              placeholder="Enter clinical notes, morphology description, or diagnostic impression..."
-              className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs text-slate-900 outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600"
-            />
+            {/* Pathologist Doctor Remarks */}
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs space-y-2">
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
+                Pathologist Interpretation & Remarks
+              </label>
+              <textarea
+                ref={remarksRef}
+                rows={3}
+                value={activeOrder.doctor_remarks || ""}
+                onChange={(e) => handleRemarksChange(e.target.value)}
+                placeholder="Enter clinical notes, morphology description, or diagnostic impression..."
+                className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs text-slate-900 outline-none focus:border-teal-600 focus:ring-1 focus:ring-teal-600"
+              />
+            </div>
           </div>
         </div>
       </div>
@@ -806,32 +1104,7 @@ export default function Diagnosis({ route, navigateTo, user }) {
       </div>
 
       {/* Global Feedback Banner */}
-      {feedback.message && (
-        <div
-          role={feedback.type === "error" ? "alert" : "status"}
-          className={`flex items-center justify-between rounded-lg border px-3.5 py-2 text-xs font-semibold ${
-            feedback.type === "error"
-              ? "border-rose-200 bg-rose-50 text-rose-800"
-              : "border-emerald-200 bg-emerald-50 text-emerald-800"
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {feedback.type === "error" ? (
-              <AlertCircle size={15} className="shrink-0 text-rose-600" />
-            ) : (
-              <CheckCircle2 size={15} className="shrink-0 text-emerald-600" />
-            )}
-            <span>{feedback.message}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setFeedback({ type: "", message: "" })}
-            className="text-xs font-bold opacity-60 hover:opacity-100 cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
+      <FeedbackBanner feedback={feedback} onDismiss={clearFeedback} compact />
 
       {/* Controls & Filter Tabs */}
       <div className="space-y-2.5 bg-white p-3 rounded-xl border border-slate-200 shadow-2xs">
@@ -872,7 +1145,8 @@ export default function Diagnosis({ route, navigateTo, user }) {
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Search patient, ID, or order..."
+              data-shortcut-search="true"
+              placeholder="Search patient, ID, or order... (/)"
               value={query}
               onChange={(e) => handleSearchChange(e.target.value)}
               className="h-9 w-full rounded-lg border border-slate-300 bg-white pl-8 pr-3 text-xs text-slate-900 outline-none focus:border-teal-600"
@@ -947,7 +1221,72 @@ export default function Diagnosis({ route, navigateTo, user }) {
         </div>
       ) : orders.length > 0 ? (
         <div className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
-          <table className="w-full text-left text-sm">
+          {/* Mobile Queue Cards (< md) */}
+          <div className="md:hidden divide-y divide-slate-200">
+            {orders.map((order) => {
+              const patient = order.patient || {};
+              const status = order.order_status || "Pending";
+              return (
+                <div key={order.id} className="p-3.5 space-y-2.5 bg-white">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 text-sm truncate">
+                        {patient.honorific_title ? `${patient.honorific_title} ` : ""}
+                        {patient.patient_name || "—"}
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-500 mt-0.5">
+                        {order.order_no} · {patient.patientId || `P${patient.id || ""}`} · {patient.patient_gender || "—"}
+                      </div>
+                    </div>
+                    <span
+                      className={`shrink-0 inline-block rounded px-2 py-0.5 text-[10.5px] font-bold border ${
+                        status === "Verified"
+                          ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                          : status === "In Progress"
+                          ? "bg-blue-50 text-blue-800 border-blue-200"
+                          : "bg-amber-50 text-amber-800 border-amber-200"
+                      }`}
+                    >
+                      {status}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1">
+                    {(order.items || []).map((it) => (
+                      <span
+                        key={it.id}
+                        className="inline-block rounded bg-teal-50 border border-teal-200 px-1.5 py-0.5 text-[10px] font-bold text-teal-800"
+                      >
+                        {it.ht_code}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => selectOrder(order, "entry")}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-teal-600 py-2 text-xs font-bold text-white shadow-2xs hover:bg-teal-700 cursor-pointer"
+                    >
+                      <Stethoscope size={13} />
+                      <span>Enter Results</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => selectOrder(order, "report")}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      <Printer size={13} />
+                      <span>Report</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600">
               <tr>
                 <th className="px-5 py-3">Patient</th>
@@ -961,7 +1300,6 @@ export default function Diagnosis({ route, navigateTo, user }) {
             <tbody className="divide-y divide-slate-100 text-xs">
               {orders.map((order) => {
                 const patient = order.patient || {};
-                const testsCount = (order.items || []).length;
                 const status = order.order_status || "Pending";
 
                 return (
@@ -1053,6 +1391,7 @@ export default function Diagnosis({ route, navigateTo, user }) {
               })}
             </tbody>
           </table>
+          </div>
           <PaginationBar
             page={page}
             total={totalCount}

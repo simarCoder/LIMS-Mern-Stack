@@ -44,4 +44,3 @@ start_lims.bat
 update_lims.bat
 
 roadmap.md 
-backend/.pytest_cache

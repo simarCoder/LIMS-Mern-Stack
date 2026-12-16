@@ -5,8 +5,6 @@ import {
   ChevronRight,
   X,
   Check,
-  Clock,
-  Sparkles,
 } from "lucide-react";
 
 /**
@@ -277,7 +275,7 @@ export default function DateFilterBar({
   return (
     <div className="relative inline-flex items-center gap-1.5 flex-wrap">
       {/* Quick Filter Pill Buttons */}
-      <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50/80 p-0.5 shadow-2xs text-xs">
+      <div className="inline-flex flex-wrap max-w-full items-center gap-0.5 rounded-xl border border-slate-200 bg-slate-50/80 p-0.5 shadow-2xs text-xs">
         <button
           type="button"
           onClick={() => applyPreset("all")}
@@ -370,7 +368,7 @@ export default function DateFilterBar({
         {isOpen && (
           <div
             ref={popoverRef}
-            className="absolute right-0 top-full mt-2 z-50 w-80 sm:w-96 rounded-2xl border border-slate-200 bg-white p-4 shadow-xl shadow-slate-900/10 backdrop-blur-md animate-in fade-in zoom-in-95 duration-150"
+            className="absolute left-0 sm:left-auto sm:right-0 top-full mt-2 z-50 w-[min(92vw,24rem)] rounded-2xl border border-slate-200 bg-white p-4 shadow-xl shadow-slate-900/10 backdrop-blur-md animate-in fade-in zoom-in-95 duration-150"
           >
             {/* Popover Header */}
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">

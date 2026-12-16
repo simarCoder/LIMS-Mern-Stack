@@ -1,8 +1,10 @@
 """Application factory for the modular local LIMS API."""
+import gzip
 import os
 import re
+import time
 from datetime import timedelta
-from flask import Flask
+from flask import Flask, g, request, session
 from flask_cors import CORS
 from dotenv import load_dotenv
 
@@ -18,6 +20,8 @@ from routes.orders import bp as orders_bp
 from routes.diagnosis import bp as diagnosis_bp
 from routes.doctors import bp as doctors_bp
 from routes.settings import bp as settings_bp
+from routes.lis import bp as lis_bp
+from routes.packages import bp as packages_bp
 
 
 def _build_cors_origins(is_prod):
@@ -58,7 +62,9 @@ def create_app():
         "None" if cookie_secure else "Lax",
     )
 
-    # Session & Security Configuration
+    # Session & Security Configuration (6-hour inactivity termination)
+    inactivity_hours = float(os.environ.get("SESSION_INACTIVITY_HOURS", "6"))
+    inactivity_seconds = max(60, int(inactivity_hours * 3600))
     app.secret_key = os.environ.get(
         "FLASK_SECRET_KEY", "lims-security-session-key-dev-wal-2026-local"
     )
@@ -67,8 +73,70 @@ def create_app():
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE=cookie_samesite,
         SESSION_COOKIE_SECURE=cookie_secure,
-        PERMANENT_SESSION_LIFETIME=timedelta(days=7),
+        PERMANENT_SESSION_LIFETIME=timedelta(seconds=inactivity_seconds),
+        SESSION_REFRESH_EACH_REQUEST=False,
+        SESSION_INACTIVITY_SECONDS=inactivity_seconds,
     )
+
+    @app.before_request
+    def enforce_session_inactivity_timeout():
+        # Keep-alive / analyzer ping endpoints must NOT refresh a user's inactivity clock
+        if request.path in ("/api/health", "/api/lis/ping"):
+            return None
+        if "user_id" in session:
+            now_ts = int(time.time())
+            last_active = session.get("last_active")
+            timeout_sec = app.config["SESSION_INACTIVITY_SECONDS"]
+            try:
+                expired = last_active is None or (now_ts - int(last_active)) > timeout_sec
+            except (TypeError, ValueError):
+                expired = True
+            if expired:
+                session.clear()
+                g.clear_session_cookie = True
+            else:
+                session["last_active"] = now_ts
+                session.modified = True
+        return None
+
+    @app.after_request
+    def apply_security_and_compression(response):
+        if getattr(g, "clear_session_cookie", False):
+            response.delete_cookie(
+                app.config["SESSION_COOKIE_NAME"],
+                path="/",
+                samesite=app.config["SESSION_COOKIE_SAMESITE"],
+                secure=app.config["SESSION_COOKIE_SECURE"],
+                httponly=True,
+            )
+
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        if request.path.startswith("/api/auth/") or request.path.startswith(
+            ("/api/patients", "/api/samples", "/api/diagnosis", "/api/collections")
+        ):
+            response.headers.setdefault("Cache-Control", "no-store")
+
+        if (
+            200 <= response.status_code < 300
+            and not response.direct_passthrough
+            and not response.headers.get("Content-Encoding")
+            and "gzip" in (request.headers.get("Accept-Encoding") or "").lower()
+            and (
+                response.mimetype == "application/json"
+                or (response.mimetype or "").startswith("text/")
+            )
+        ):
+            raw_body = response.get_data()
+            if len(raw_body) >= 512:
+                compressed = gzip.compress(raw_body, compresslevel=5)
+                if len(compressed) < len(raw_body):
+                    response.set_data(compressed)
+                    response.headers["Content-Encoding"] = "gzip"
+                    response.headers["Content-Length"] = str(len(compressed))
+                    response.headers["Vary"] = "Accept-Encoding"
+        return response
 
     # CORS configured with explicit origins in production
     CORS(
@@ -86,9 +154,9 @@ def create_app():
     if not is_reloader_parent:
         init_database(app)
     for blueprint in (
-        health_bp, auth_bp, patients_bp, tests_bp,
+        health_bp, auth_bp, patients_bp, tests_bp, packages_bp,
         registrations_bp, orders_bp, diagnosis_bp,
-        doctors_bp, settings_bp,
+        doctors_bp, settings_bp, lis_bp,
     ):
         app.register_blueprint(blueprint)
     return app

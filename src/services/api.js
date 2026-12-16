@@ -2,7 +2,50 @@
  * Centralized HTTP API Client for Labora+ LIMS
  * Handles requests, response parsing, session credentials, and error handling.
  */
+import { touchLimsActivity } from "../utils/limsCache";
+
 const API_URL = import.meta.env.VITE_API_URL || "";
+
+// Global slow-request tracker (notifies UI only if a request takes > 900ms)
+let activeRequests = 0;
+let slowTimerId = null;
+let isSlowActive = false;
+
+function emitNetworkActivity(slow) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent("lims:network-activity", {
+      detail: { slow, activeCount: activeRequests },
+    }),
+  );
+}
+
+function beginTrackedRequest() {
+  activeRequests += 1;
+  if (activeRequests === 1 && !slowTimerId) {
+    slowTimerId = setTimeout(() => {
+      slowTimerId = null;
+      if (activeRequests > 0) {
+        isSlowActive = true;
+        emitNetworkActivity(true);
+      }
+    }, 900);
+  }
+}
+
+function endTrackedRequest() {
+  activeRequests = Math.max(0, activeRequests - 1);
+  if (activeRequests === 0) {
+    if (slowTimerId) {
+      clearTimeout(slowTimerId);
+      slowTimerId = null;
+    }
+    if (isSlowActive) {
+      isSlowActive = false;
+      emitNetworkActivity(false);
+    }
+  }
+}
 
 async function request(endpoint, options = {}) {
   const config = {
@@ -13,6 +56,9 @@ async function request(endpoint, options = {}) {
       ...options.headers,
     },
   };
+
+  const track = !endpoint.startsWith("/api/health");
+  if (track) beginTrackedRequest();
 
   try {
     const response = await fetch(`${API_URL}${endpoint}`, config);
@@ -34,6 +80,9 @@ async function request(endpoint, options = {}) {
       err.status = response.status;
       throw err;
     }
+    if (!endpoint.startsWith("/api/auth/lab/")) {
+      touchLimsActivity();
+    }
     return data;
   } catch (err) {
     if (err.name === "TypeError" && err.message.includes("fetch")) {
@@ -43,6 +92,8 @@ async function request(endpoint, options = {}) {
       );
     }
     throw err;
+  } finally {
+    if (track) endTrackedRequest();
   }
 }
 
@@ -52,9 +103,10 @@ async function request(endpoint, options = {}) {
 
 export const checkServerHealth = async () => {
   try {
-    const response = await fetch(`${API_URL}/api/health`, {
+    const response = await fetch(`${API_URL}/api/health?ping=1`, {
       method: "GET",
       cache: "no-store",
+      credentials: "omit", // Never carry or refresh auth session cookie on keep-alive pings
     });
     if (response.ok) {
       const data = await response.json().catch(() => ({}));
@@ -163,8 +215,8 @@ export const fetchOrders = () => request("/api/orders");
 export const fetchPatientReceipt = (patientId) =>
   request(`/api/patients/${patientId}/receipt`);
 
-export const updateOrderSpecimens = (orderId, specimensData) =>
-  request(`/api/orders/${orderId}/specimens`, {
+export const updateOrderSpecimens = (orderId, specimensData, { lite = false } = {}) =>
+  request(`/api/orders/${orderId}/specimens${lite ? "?lite=1" : ""}`, {
     method: "PUT",
     body: JSON.stringify(specimensData),
   });
@@ -257,6 +309,26 @@ export const updateTestSequence = (testId, sub_tests) =>
 
 export const deleteTest = (testId) =>
   request(`/api/tests/${testId}`, {
+    method: "DELETE",
+  });
+
+export const fetchPackages = (all = true) =>
+  request(`/api/packages${all ? "?all=1" : ""}`);
+
+export const createPackage = (data) =>
+  request("/api/packages", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const updatePackage = (packageId, data) =>
+  request(`/api/packages/${packageId}`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+
+export const deletePackage = (packageId) =>
+  request(`/api/packages/${packageId}`, {
     method: "DELETE",
   });
 
@@ -371,4 +443,18 @@ export const saveLabReceiptSettings = (receiptConfig) =>
   request("/api/settings/receipt", {
     method: "PUT",
     body: JSON.stringify({ receipt_config: receiptConfig }),
+  });
+
+export const fetchLabUsers = () => request("/api/settings/users");
+
+export const updateLabUserPassword = (userId, new_password) =>
+  request(`/api/settings/users/${userId}/password`, {
+    method: "PUT",
+    body: JSON.stringify({ new_password }),
+  });
+
+export const createLabUser = (payload) =>
+  request("/api/settings/users", {
+    method: "POST",
+    body: JSON.stringify(payload),
   });

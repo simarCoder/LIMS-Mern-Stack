@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Wallet,
   Banknote,
@@ -14,6 +14,8 @@ import {
   CalendarDays,
   Layers,
 } from "lucide-react";
+import { useFeedback } from "../hooks/useFeedback";
+import FeedbackBanner from "../components/common/FeedbackBanner";
 import {
   fetchCollectionsPaginated,
   fetchCollectionPeriods,
@@ -106,7 +108,7 @@ export default function CollectionPage({ navigateTo }) {
   const [totalCount, setTotalCount] = useState(0);
   const [bufferedCount, setBufferedCount] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [feedback, setFeedback] = useState({ type: "", message: "" });
+  const { feedback, setFeedback, clearFeedback } = useFeedback();
 
   // Settlement modal state
   const [settleModal, setSettleModal] = useState({
@@ -439,32 +441,7 @@ export default function CollectionPage({ navigateTo }) {
       </div>
 
       {/* Feedback Banner */}
-      {feedback.message && (
-        <div
-          role={feedback.type === "error" ? "alert" : "status"}
-          className={`flex items-center justify-between rounded-lg border px-4 py-2.5 text-xs font-semibold ${
-            feedback.type === "error"
-              ? "border-rose-200 bg-rose-50 text-rose-800"
-              : "border-emerald-200 bg-emerald-50 text-emerald-800"
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {feedback.type === "error" ? (
-              <AlertCircle size={15} className="shrink-0 text-rose-600" />
-            ) : (
-              <CheckCircle2 size={15} className="shrink-0 text-emerald-600" />
-            )}
-            <span>{feedback.message}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setFeedback({ type: "", message: "" })}
-            className="text-xs font-bold opacity-60 hover:opacity-100 cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
+      <FeedbackBanner feedback={feedback} onDismiss={clearFeedback} compact />
 
       {/* Money & Balance Summarization Time-Chunk Toggle Bar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-2xs">
@@ -603,7 +580,7 @@ export default function CollectionPage({ navigateTo }) {
       )}
 
       {/* Money & Balance Summarization Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
           <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-500">
             <span>Total Billed</span>
@@ -731,7 +708,8 @@ export default function CollectionPage({ navigateTo }) {
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Search receipt, patient, ID..."
+              data-shortcut-search="true"
+              placeholder="Search receipt, patient, ID... (/)"
               value={search}
               onChange={(e) => handleSearchChange(e.target.value)}
               className="h-9 w-full rounded-lg border border-slate-300 bg-white pl-8 pr-8 text-xs text-slate-900 outline-none focus:border-teal-600"
@@ -767,7 +745,87 @@ export default function CollectionPage({ navigateTo }) {
           </div>
         ) : orders.length > 0 ? (
           <>
-            <div className="overflow-x-auto">
+            {/* Mobile Collection Cards (< md) */}
+            <div className="md:hidden divide-y divide-slate-200">
+              {orders.map((order) => {
+                const p = order.patient || {};
+                const due = Number(order.due_amount || 0);
+                const paid = Number(order.paid_amount || 0);
+                const total = Number(order.total || 0);
+                const isPaid = due <= 0.009;
+                return (
+                  <div key={order.id} className="p-3.5 space-y-2.5 bg-white">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-xs text-slate-900 bg-slate-100 rounded px-1.5 py-0.5">
+                            {order.order_no}
+                          </span>
+                          <span className="font-bold text-sm text-slate-900 truncate">
+                            {p.patient_name || "—"}
+                          </span>
+                        </div>
+                        <div className="font-mono text-[11px] text-slate-500 mt-0.5">
+                          {p.patientId || `P${p.id || ""}`} · {order.payment_mode || "Cash"}
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 inline-flex rounded-full border px-2 py-0.5 text-[10.5px] font-bold ${
+                          isPaid
+                            ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                            : paid > 0
+                            ? "bg-amber-50 border-amber-200 text-amber-800"
+                            : "bg-rose-50 border-rose-200 text-rose-800"
+                        }`}
+                      >
+                        {isPaid ? "Completed" : paid > 0 ? "Partial" : "Due"}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 rounded-lg bg-slate-50 border border-slate-200/80 p-2 text-center font-mono text-[11px]">
+                      <div>
+                        <span className="block text-[9.5px] uppercase text-slate-500">Total</span>
+                        <strong className="text-slate-900">{fmtMoney(total)}</strong>
+                      </div>
+                      <div>
+                        <span className="block text-[9.5px] uppercase text-slate-500">Paid</span>
+                        <strong className="text-emerald-700">{fmtMoney(paid)}</strong>
+                      </div>
+                      <div>
+                        <span className="block text-[9.5px] uppercase text-slate-500">Due</span>
+                        <strong className={isPaid ? "text-slate-400" : "text-rose-700"}>
+                          {isPaid ? "₹0" : fmtMoney(due)}
+                        </strong>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {!isPaid && (
+                        <button
+                          type="button"
+                          onClick={() => openSettleModal(order)}
+                          className="flex-1 rounded-lg bg-teal-600 py-2 text-xs font-bold text-white hover:bg-teal-700 cursor-pointer"
+                        >
+                          Collect Due
+                        </button>
+                      )}
+                      {p.id && (
+                        <button
+                          type="button"
+                          onClick={() => navigateTo?.(`/patients/${p.id}/receipt`)}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        >
+                          <FileText size={13} />
+                          <span>Receipt</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600">
                   <tr>

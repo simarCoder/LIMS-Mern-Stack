@@ -8,14 +8,21 @@ import {
   ClipboardList,
   Search,
   Check,
-  CreditCard,
   FlaskConical,
   Clock,
   Plus,
   X,
   Sparkles,
   Trash2,
+  Loader2,
 } from "lucide-react";
+
+function createIdempotencyKey() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `reg_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
 
 /**
  * Default empty form state for a new patient registration.
@@ -61,6 +68,7 @@ export default function RegistrationForm({
   initialData = null,
   initialOrder = null,
   tests = [],
+  packages = [],
   doctors = [],
   onSubmit,
   onCancel,
@@ -110,6 +118,8 @@ export default function RegistrationForm({
   const [testSearch, setTestSearch] = useState("");
   const [isTestDropdownOpen, setIsTestDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
+  const inFlightRef = useRef(false);
+  const idempotencyKeyRef = useRef(createIdempotencyKey());
 
   // Synchronize if initialOrder is loaded asynchronously
   useEffect(() => {
@@ -230,6 +240,9 @@ export default function RegistrationForm({
   // Client-side validation & submit dispatch
   async function handleSubmit(e) {
     e.preventDefault();
+    if (inFlightRef.current || isSaving) {
+      return;
+    }
     setErrorMessage("");
     setSuccessNotice("");
 
@@ -296,11 +309,14 @@ export default function RegistrationForm({
       test_rates: customRates,
       referring_doctor_id: referringDoctorId ? Number(referringDoctorId) : null,
       referring_doctor_name: referringDoctorName.trim() || null,
+      idempotency_key: idempotencyKeyRef.current,
     };
 
+    inFlightRef.current = true;
     try {
       await onSubmit(payload);
       setSuccessNotice("Registration saved successfully!");
+      idempotencyKeyRef.current = createIdempotencyKey();
       if (!initialData) {
         handleReset();
       }
@@ -308,6 +324,8 @@ export default function RegistrationForm({
       setErrorMessage(
         err.message || "Failed to save registration. Please verify details.",
       );
+    } finally {
+      inFlightRef.current = false;
     }
   }
 
@@ -368,16 +386,16 @@ export default function RegistrationForm({
       )}
 
       {/* Form Body */}
-      <div className="p-4.5 space-y-5 grid grid-cols-2 gap-4">
-        <div>
+      <div className="p-4 sm:p-5 space-y-5 xl:space-y-0 grid grid-cols-1 xl:grid-cols-2 gap-5">
+        <div className="space-y-4">
           {/* Section 1: Primary Identity & Demographics */}
           <div className="space-y-3">
             {/* <h3 className="text-s font-bold uppercase tracking-wider text-teal-800 mb-2 border-b border-slate-100 pb-1">
             1. Patient Demographics
           </h3> */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-15 ">
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-12">
               {/* Title */}
-              <div className="sm:col-span-2">
+              <div className="col-span-1 sm:col-span-2">
                 <label className={labelClass}>Title *</label>
                 <select
                   name="honorific_title"
@@ -395,7 +413,7 @@ export default function RegistrationForm({
               </div>
 
               {/* Full Name */}
-              <div className="sm:col-span-5">
+              <div className="col-span-2 sm:col-span-4">
                 <label className={labelClass}>Patient Full Name *</label>
                 <input
                   type="text"
@@ -410,7 +428,7 @@ export default function RegistrationForm({
               </div>
 
               {/* Age */}
-              <div className="sm:col-span-2">
+              <div className="col-span-1 sm:col-span-2">
                 <label className={labelClass}>Age *</label>
                 <input
                   type="number"
@@ -426,7 +444,7 @@ export default function RegistrationForm({
               </div>
 
               {/* Age Unit */}
-              <div className="sm:col-span-3">
+              <div className="col-span-1 sm:col-span-2">
                 <label className={labelClass}>Age Unit *</label>
                 <select
                   name="patient_age_type"
@@ -440,7 +458,7 @@ export default function RegistrationForm({
                 </select>
               </div>
               {/* Gender */}
-              <div className="sm:col-span-3">
+              <div className="col-span-1 sm:col-span-2">
                 <label className={labelClass}>Gender *</label>
                 <select
                   name="patient_gender"
@@ -544,7 +562,7 @@ export default function RegistrationForm({
                   }}
                   className={inputClass}
                 >
-                  <option value="">Self</option>
+                  <option value="">Self / Walk-in</option>
                   {doctors.map((d) => (
                     <option key={d.doctor_id} value={d.doctor_id}>
                       {d.doctor_name}
@@ -582,7 +600,7 @@ export default function RegistrationForm({
             </div>
           </div>
         </div>
-        <div className="border-l-2 pl-3 border-slate-300">
+        <div className="border-t pt-4 xl:border-t-0 xl:pt-0 xl:border-l-2 xl:pl-4 border-slate-200">
           {/* Section 4: Laboratory Test Selection (Editable for New & Existing Patients) */}
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2">
@@ -609,6 +627,57 @@ export default function RegistrationForm({
                   </button>
                 )}
               </div>
+
+              {/* Health Packages Quick-Apply */}
+              {packages.length > 0 && (
+                <div>
+                  <div className="flex items-center gap-1.5 mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <Sparkles size={13} className="text-teal-600" />
+                    <span>Apply Health Package:</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {packages.map((pkg) => {
+                      const pkgTestIds = Array.isArray(pkg.test_ids) ? pkg.test_ids : [];
+                      const allIncluded =
+                        pkgTestIds.length > 0 &&
+                        pkgTestIds.every((id) => selectedTests.includes(id));
+                      return (
+                        <button
+                          key={pkg.package_id}
+                          type="button"
+                          onClick={() => {
+                            if (allIncluded) {
+                              setSelectedTests((prev) =>
+                                prev.filter((id) => !pkgTestIds.includes(id)),
+                              );
+                            } else {
+                              setSelectedTests((prev) =>
+                                Array.from(new Set([...prev, ...pkgTestIds])),
+                              );
+                              if (pkg.savings > 0) {
+                                setDiscount((prev) =>
+                                  String(Math.max(Number(prev || 0), Number(pkg.savings || 0))),
+                                );
+                              }
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold transition cursor-pointer ${
+                            allIncluded
+                              ? "border-teal-600 bg-teal-600 text-white shadow-2xs"
+                              : "border-teal-200 bg-teal-50/70 text-teal-900 hover:bg-teal-100"
+                          }`}
+                          title={pkg.pkg_description || pkg.pkg_name}
+                        >
+                          <span>{pkg.pkg_name}</span>
+                          <span className="font-mono text-[10px] opacity-85">
+                            ₹{Number(pkg.pkg_amount || 0)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Quick Action Shortcuts (Compact, smaller styling) */}
               {quickActionTests.length > 0 && (
@@ -1015,7 +1084,9 @@ export default function RegistrationForm({
             <button
               type="button"
               onClick={onCancel}
-              className="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              disabled={isSaving}
+              title={isSaving ? "Please wait while saving completes" : "Cancel"}
+              className="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             >
               Cancel
             </button>
@@ -1023,10 +1094,14 @@ export default function RegistrationForm({
 
           <button
             type="submit"
-            disabled={isSaving}
-            className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-6 py-2.5 text-sm sm:text-base font-semibold text-white shadow-sm transition hover:bg-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-600/30 disabled:opacity-50 cursor-pointer"
+            aria-busy={isSaving}
+            className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-6 py-2.5 text-sm sm:text-base font-semibold text-white shadow-sm transition hover:bg-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-600/30 cursor-pointer"
           >
-            <Save size={18} />
+            {isSaving ? (
+              <Loader2 size={18} className="animate-spin" />
+            ) : (
+              <Save size={18} />
+            )}
             {isSaving
               ? "Saving..."
               : initialData

@@ -3,10 +3,10 @@ import {
   Users,
   UserPlus,
   Pencil,
-  AlertCircle,
-  CheckCircle2,
   ArrowLeft,
 } from "lucide-react";
+import { useFeedback } from "../hooks/useFeedback";
+import FeedbackBanner from "../components/common/FeedbackBanner";
 import {
   fetchPatientsPaginated,
   fetchPatient,
@@ -19,8 +19,8 @@ import {
   fetchDiagnosisByPatient,
   updateOrderSpecimens,
   fetchDoctors,
+  fetchPackages,
 } from "../services/api";
-import { getReceiptConfig } from "../components/patients/receiptConfig";
 import {
   BATCH_LIMIT,
   buildBatchKey,
@@ -53,6 +53,7 @@ export default function PatientsPage({
   });
 
   const [tests, setTests] = useState(() => getCachedTestCatalog() || []);
+  const [packages, setPackages] = useState([]);
   const [doctors, setDoctors] = useState([]);
   const [receipt, setReceipt] = useState(null);
   const [editingOrder, setEditingOrder] = useState(null);
@@ -64,7 +65,7 @@ export default function PatientsPage({
   const [bufferedCount, setBufferedCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [feedback, setFeedback] = useState({ type: "", message: "" });
+  const { feedback, setFeedback, clearFeedback } = useFeedback();
   const [specimenModalState, setSpecimenModalState] = useState({
     isOpen: false,
     patient: null,
@@ -159,12 +160,17 @@ export default function PatientsPage({
       })
       .catch(() => {});
 
+    fetchPackages(false)
+      .then((pkgList) => {
+        if (active && Array.isArray(pkgList)) {
+          setPackages(pkgList);
+        }
+      })
+      .catch(() => {});
+
     const cachedTests = getCachedTestCatalog();
     if (cachedTests && cachedTests.length > 0) {
       setTests(cachedTests);
-      return () => {
-        active = false;
-      };
     }
 
     fetchTestCatalog(false)
@@ -276,8 +282,6 @@ export default function PatientsPage({
         invalidateDomainCache("collection");
         invalidateDomainCache("samples");
         invalidateDomainCache("diagnosis");
-        invalidateDomainCache("collection");
-        invalidateDomainCache("samples");
         setPatients((prev) =>
           prev.map((p) => (p.id === updated.id ? updated : p))
         );
@@ -335,8 +339,6 @@ export default function PatientsPage({
         invalidateDomainCache("collection");
         invalidateDomainCache("samples");
         invalidateDomainCache("diagnosis");
-        invalidateDomainCache("collection");
-        invalidateDomainCache("samples");
         setPatients((prev) => [
           newPatient,
           ...prev.filter((p) => p.id !== newPatient.id),
@@ -612,14 +614,17 @@ export default function PatientsPage({
         )}
 
         {/* Sample Collection Modal also accessible when viewing receipt */}
-        <SampleCollectionModal
-          isOpen={specimenModalState.isOpen}
-          initialSpecimens={specimenModalState.initialSpecimens}
-          patient={specimenModalState.patient}
-          order={specimenModalState.order}
-          onSave={handleSaveSpecimens}
-          onClose={handleCloseSpecimenModal}
-        />
+        {specimenModalState.isOpen && (
+          <SampleCollectionModal
+            key={`receipt_${specimenModalState.order?.id || specimenModalState.patient?.id || "specimen"}`}
+            isOpen={specimenModalState.isOpen}
+            initialSpecimens={specimenModalState.initialSpecimens}
+            patient={specimenModalState.patient}
+            order={specimenModalState.order}
+            onSave={handleSaveSpecimens}
+            onClose={handleCloseSpecimenModal}
+          />
+        )}
       </div>
     );
   }
@@ -676,32 +681,7 @@ export default function PatientsPage({
       </div>
 
       {/* Global Feedback Banner */}
-      {feedback.message && (
-        <div
-          role={feedback.type === "error" ? "alert" : "status"}
-          className={`flex items-center justify-between rounded-lg border px-4 py-3 text-sm font-medium ${
-            feedback.type === "error"
-              ? "border-rose-200 bg-rose-50 text-rose-800"
-              : "border-emerald-200 bg-emerald-50 text-emerald-800"
-          }`}
-        >
-          <div className="flex items-center gap-2.5">
-            {feedback.type === "error" ? (
-              <AlertCircle size={18} className="shrink-0 text-rose-600" />
-            ) : (
-              <CheckCircle2 size={18} className="shrink-0 text-emerald-600" />
-            )}
-            <span>{feedback.message}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setFeedback({ type: "", message: "" })}
-            className="text-xs font-bold opacity-60 hover:opacity-100 cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
+      <FeedbackBanner feedback={feedback} onDismiss={clearFeedback} />
 
       {/* Content depending on Active Sub Tab */}
       {activeTab === "new" ? (
@@ -710,6 +690,7 @@ export default function PatientsPage({
           initialData={editingPatient}
           initialOrder={editingOrder}
           tests={tests}
+          packages={packages}
           doctors={doctors}
           onSubmit={handlePatientSubmit}
           onCancel={cancelForm}
@@ -746,14 +727,17 @@ export default function PatientsPage({
       )}
 
       {/* Sample Collection Edit Modal (Vacutainer Tubes) */}
-      <SampleCollectionModal
-        isOpen={specimenModalState.isOpen}
-        initialSpecimens={specimenModalState.initialSpecimens}
-        patient={specimenModalState.patient}
-        order={specimenModalState.order}
-        onSave={handleSaveSpecimens}
-        onClose={handleCloseSpecimenModal}
-      />
+      {specimenModalState.isOpen && (
+        <SampleCollectionModal
+          key={`patients_${specimenModalState.order?.id || specimenModalState.patient?.id || "specimen"}`}
+          isOpen={specimenModalState.isOpen}
+          initialSpecimens={specimenModalState.initialSpecimens}
+          patient={specimenModalState.patient}
+          order={specimenModalState.order}
+          onSave={handleSaveSpecimens}
+          onClose={handleCloseSpecimenModal}
+        />
+      )}
     </div>
   );
 }

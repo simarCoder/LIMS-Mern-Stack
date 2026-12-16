@@ -16,7 +16,12 @@ import {
   AlignRight,
   Palette,
   Bookmark,
+  Grid3X3,
+  Layers,
+  Eye,
+  EyeOff,
 } from "lucide-react";
+import { resolveGenderReferenceRange } from "../../utils/referenceRange";
 import {
   REPORT_PRESETS,
   ACCENT_INK_SWATCHES,
@@ -482,7 +487,7 @@ export default function ReportCanvasDesigner() {
               ...getPositionStyle(pos),
               paddingBottom: `${config.layout.headerPaddingBottomMm}mm`,
             }}
-            className={`group cursor-move rounded p-1 transition print:p-0 print:cursor-default bg-white ${selectionRing} ${
+            className={`group cursor-move rounded p-1 transition print:p-0 print:cursor-default bg-white/80 print:bg-white ${selectionRing} ${
               hiddenHeader
                 ? "border border-dashed border-slate-300 print:border-transparent"
                 : ""
@@ -544,6 +549,8 @@ export default function ReportCanvasDesigner() {
 
       case "demographics": {
         const hiddenBox = !config.toggles.showDemographicsBox;
+        const demoCols = Math.max(1, Math.min(6, Number(config.layout.demographicsColumns || 2)));
+        const demoRows = Math.max(0, Math.min(10, Number(config.layout.demographicsRows || 0)));
         return (
           <div
             key="demographics"
@@ -553,13 +560,18 @@ export default function ReportCanvasDesigner() {
               padding: `${config.layout.demographicsPaddingMm}mm`,
               borderColor: config.toggles.showDemographicsBorder ? "#cbd5e1" : "transparent",
             }}
-            className={`group cursor-move my-1.5 rounded-lg bg-white transition print:cursor-default ${
+            className={`group cursor-move my-1.5 rounded-lg bg-white/90 print:bg-white transition print:cursor-default ${
               config.toggles.showDemographicsBorder ? "border" : ""
             } ${selectionRing}`}
           >
             <div
-              style={{ visibility: hiddenBox ? "hidden" : "visible" }}
-              className="grid grid-cols-4 gap-y-1.5 gap-x-3 text-[2.85mm]"
+              style={{
+                visibility: hiddenBox ? "hidden" : "visible",
+                display: "grid",
+                gridTemplateColumns: `repeat(${demoCols}, minmax(0, 1fr))`,
+                gridTemplateRows: demoRows > 0 ? `repeat(${demoRows}, minmax(0, auto))` : undefined,
+              }}
+              className="gap-y-1.5 gap-x-4 text-[2.85mm]"
             >
               <div>
                 <span style={{ color: "#475569" }} className="font-semibold block text-[2.2mm] uppercase tracking-wider">
@@ -652,16 +664,16 @@ export default function ReportCanvasDesigner() {
             key="investigations"
             onPointerDown={(e) => startPointerDrag(e, "section", "investigations")}
             style={getPositionStyle(pos)}
-            className={`group cursor-move my-1 rounded-lg p-1 print:p-0 bg-white transition print:cursor-default ${selectionRing}`}
+            className={`group cursor-move my-1 rounded-lg p-1 print:p-0 bg-white/80 print:bg-white transition print:cursor-default ${selectionRing}`}
           >
             <table
               style={{ fontSize: `${config.layout.baseFontSizeMm}mm`, color: inks.text }}
-              className="w-full text-left border-collapse bg-white"
+              className="w-full text-left border-collapse bg-transparent"
             >
               <thead>
                 <tr
                   style={{ borderColor: "#64748b" }}
-                  className="border-y bg-white font-semibold uppercase tracking-wider text-[2.5mm]"
+                  className="border-y bg-transparent font-semibold uppercase tracking-wider text-[2.5mm]"
                 >
                   <th className="py-1.5 px-1.5 w-[42%]">Investigation / Parameter</th>
                   <th className="py-1.5 px-1.5 text-right w-[18%]">Observed Value</th>
@@ -679,7 +691,7 @@ export default function ReportCanvasDesigner() {
               <tbody>
                 <tr
                   style={{ borderColor: "#94a3b8" }}
-                  className="bg-white border-b"
+                  className="bg-transparent border-b"
                 >
                   <td
                     colSpan={5}
@@ -765,7 +777,7 @@ export default function ReportCanvasDesigner() {
                           style={cellPadStyle}
                           className="px-1.5 font-mono font-medium text-[2.55mm]"
                         >
-                          {item.range}
+                          {resolveGenderReferenceRange(item.range, "Male")}
                         </td>
                       )}
                     </tr>
@@ -787,7 +799,7 @@ export default function ReportCanvasDesigner() {
               marginTop: `${config.layout.remarksMarginTopMm}mm`,
               borderColor: "#cbd5e1",
             }}
-            className={`group cursor-move rounded-lg border p-2.5 text-xs bg-white transition print:cursor-default ${selectionRing}`}
+            className={`group cursor-move rounded-lg border p-2.5 text-xs bg-white/80 print:bg-white transition print:cursor-default ${selectionRing}`}
           >
             <span
               style={{ color: inks.accent }}
@@ -812,7 +824,7 @@ export default function ReportCanvasDesigner() {
               marginTop: `${config.layout.signaturesMarginTopMm}mm`,
               borderColor: hiddenFooter ? undefined : "#94a3b8",
             }}
-            className={`group relative cursor-move pt-2 transition rounded-lg p-1 print:px-0 print:cursor-default bg-white ${
+            className={`group relative cursor-move pt-2 transition rounded-lg p-1 print:px-0 print:cursor-default bg-white/80 print:bg-white ${
               hiddenFooter
                 ? "border border-dashed border-slate-300 print:border-transparent"
                 : "border-t"
@@ -902,7 +914,7 @@ export default function ReportCanvasDesigner() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {saveSuccess && (
             <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg">
               <CheckCircle2 size={14} />
@@ -943,6 +955,168 @@ export default function ReportCanvasDesigner() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start print:block">
         {/* Controls Sidebar */}
         <div className="lg:col-span-4 space-y-4 print:hidden">
+          {/* 0. Easiest Report Structure & Patient Box Grid */}
+          <div className="rounded-2xl border-2 border-teal-200 bg-white p-4 shadow-2xs space-y-3">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h3 className="text-xs font-black uppercase tracking-wider text-teal-900 flex items-center gap-1.5">
+                <Layers size={14} className="text-teal-600" />
+                <span>Report Structure (Quick Order &amp; Grid)</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => toggleFlag("showPreviewGrid")}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10.5px] font-bold cursor-pointer ${
+                  config.toggles.showPreviewGrid !== false
+                    ? "border-teal-600 bg-teal-50 text-teal-900"
+                    : "border-slate-200 bg-slate-50 text-slate-600"
+                }`}
+                title="Toggle light background alignment grid on the preview"
+              >
+                <Grid3X3 size={11} />
+                <span>{config.toggles.showPreviewGrid !== false ? "Grid On" : "Grid Off"}</span>
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              {config.sectionOrder.map((secKey, idx) => {
+                const isSelected = selectedTarget.kind === "section" && selectedTarget.id === secKey;
+                const toggleKeyMap = {
+                  letterhead: "showHeader",
+                  demographics: "showDemographicsBox",
+                  remarks: "showDoctorRemarks",
+                  signatures: "showFooter",
+                };
+                const visKey = toggleKeyMap[secKey];
+                const isVisible = visKey ? config.toggles[visKey] !== false : true;
+
+                return (
+                  <div
+                    key={secKey}
+                    className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-xs transition ${
+                      isSelected
+                        ? "border-teal-600 bg-teal-50/70"
+                        : "border-slate-200 bg-slate-50/60 hover:bg-slate-50"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTarget({ kind: "section", id: secKey })}
+                      className="flex-1 text-left font-bold text-slate-800 truncate cursor-pointer"
+                    >
+                      {idx + 1}. {SECTION_LABELS[secKey] || secKey}
+                    </button>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      {visKey && (
+                        <button
+                          type="button"
+                          onClick={() => toggleFlag(visKey)}
+                          title={isVisible ? "Hide section" : "Show section"}
+                          className={`rounded border px-1.5 py-0.5 text-[10px] font-bold cursor-pointer ${
+                            isVisible
+                              ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                              : "border-slate-300 bg-white text-slate-400"
+                          }`}
+                        >
+                          {isVisible ? <Eye size={11} /> : <EyeOff size={11} />}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => moveSectionInOrder(secKey, -1)}
+                        className="rounded border border-slate-300 bg-white p-1 text-slate-700 hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
+                        title="Move up"
+                      >
+                        <ArrowUp size={11} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === config.sectionOrder.length - 1}
+                        onClick={() => moveSectionInOrder(secKey, 1)}
+                        className="rounded border border-slate-300 bg-white p-1 text-slate-700 hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
+                        title="Move down"
+                      >
+                        <ArrowDown size={11} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Patient Details Box Columns & Rows (Default 2 columns) */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-black uppercase tracking-wider text-slate-800">
+                  Patient Details Grid Layout
+                </span>
+                <span className="text-[10px] font-mono font-bold text-teal-800 bg-teal-50 border border-teal-200 rounded px-1.5 py-0.5">
+                  {config.layout.demographicsColumns || 2} Cols ×{" "}
+                  {(config.layout.demographicsRows || 0) > 0
+                    ? `${config.layout.demographicsRows} Rows`
+                    : "Auto Rows"}
+                </span>
+              </div>
+
+              <NumField
+                label="Columns (Default 2)"
+                value={config.layout.demographicsColumns ?? 2}
+                onChange={(v) =>
+                  updateConfig("layout", "demographicsColumns", Math.max(1, Math.min(6, Math.round(v) || 2)))
+                }
+                unit="cols"
+                step={1}
+                min={1}
+                max={6}
+              />
+              <div className="flex items-center gap-1">
+                {[1, 2, 3, 4].map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => updateConfig("layout", "demographicsColumns", c)}
+                    className={`flex-1 rounded-md border py-1 text-[10.5px] font-bold cursor-pointer ${
+                      (config.layout.demographicsColumns ?? 2) === c
+                        ? "border-teal-600 bg-teal-600 text-white"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    {c} {c === 2 ? "Cols (Default)" : c === 1 ? "Col" : "Cols"}
+                  </button>
+                ))}
+              </div>
+
+              <NumField
+                label="Rows (0 = Auto)"
+                value={config.layout.demographicsRows ?? 0}
+                onChange={(v) =>
+                  updateConfig("layout", "demographicsRows", Math.max(0, Math.min(10, Math.round(v) || 0)))
+                }
+                unit="rows"
+                step={1}
+                min={0}
+                max={10}
+              />
+              <div className="flex items-center gap-1">
+                {[0, 2, 3, 4, 5].map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => updateConfig("layout", "demographicsRows", r)}
+                    className={`flex-1 rounded-md border py-1 text-[10.5px] font-bold cursor-pointer ${
+                      (config.layout.demographicsRows ?? 0) === r
+                        ? "border-teal-600 bg-teal-600 text-white"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    {r === 0 ? "Auto" : `${r}R`}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
           {/* 1. Header & Footer Presets / Templates */}
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3">
             <h3 className="text-xs font-black uppercase tracking-wider text-slate-900 border-b border-slate-100 pb-2 flex items-center gap-1.5">
@@ -1439,6 +1613,11 @@ export default function ReportCanvasDesigner() {
                   active={config.toggles.showMethod}
                   onClick={() => toggleFlag("showMethod")}
                 />
+                <ToggleButton
+                  label="CBC Graphs"
+                  active={config.toggles.showCbcGraphs !== false}
+                  onClick={() => toggleFlag("showCbcGraphs")}
+                />
               </div>
             </div>
 
@@ -1650,14 +1829,28 @@ export default function ReportCanvasDesigner() {
 
         {/* Right Column: Unrestricted Flexible A4 Canvas */}
         <div className="lg:col-span-8 flex flex-col items-center print:block print:w-full">
-          <div className="w-full flex items-center justify-between text-xs text-slate-500 px-2 pb-2 print:hidden">
+              <div className="w-full flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 px-2 pb-2 print:hidden">
             <span className="font-bold text-slate-700 flex items-center gap-1.5">
               <Maximize2 size={13} className="text-teal-600" />
               <span>A4 Flexible Canvas (Click & drag any block left, right, up, or down)</span>
             </span>
-            <span className="text-[11px] font-mono text-slate-500">
-              {config.page.marginTopMm}mm top · {config.page.marginLeftMm}mm L · {config.page.marginRightMm}mm R
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => toggleFlag("showPreviewGrid")}
+                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-bold cursor-pointer ${
+                  config.toggles.showPreviewGrid !== false
+                    ? "border-teal-500 bg-teal-50 text-teal-800"
+                    : "border-slate-300 bg-white text-slate-600"
+                }`}
+              >
+                <Grid3X3 size={11} />
+                <span>{config.toggles.showPreviewGrid !== false ? "Grid: ON" : "Grid: OFF"}</span>
+              </button>
+              <span className="text-[11px] font-mono text-slate-500">
+                {config.page.marginTopMm}mm top · {config.page.marginLeftMm}mm L · {config.page.marginRightMm}mm R
+              </span>
+            </div>
           </div>
 
           <div className="w-full overflow-x-auto p-4 bg-slate-200/60 rounded-2xl border border-slate-300 flex justify-center shadow-inner print:block print:p-0 print:m-0 print:bg-white print:border-none print:shadow-none print:rounded-none print:overflow-visible">
@@ -1672,6 +1865,20 @@ export default function ReportCanvasDesigner() {
                 paddingBottom: `${config.page.marginBottomMm}mm`,
                 paddingLeft: `${config.page.marginLeftMm}mm`,
                 paddingRight: `${config.page.marginRightMm}mm`,
+                backgroundImage:
+                  config.toggles.showPreviewGrid !== false
+                    ? [
+                        "linear-gradient(to right, rgba(20, 184, 166, 0.13) 1px, transparent 1px)",
+                        "linear-gradient(to bottom, rgba(20, 184, 166, 0.13) 1px, transparent 1px)",
+                        "linear-gradient(to right, rgba(148, 163, 184, 0.12) 1px, transparent 1px)",
+                        "linear-gradient(to bottom, rgba(148, 163, 184, 0.12) 1px, transparent 1px)",
+                      ].join(", ")
+                    : undefined,
+                backgroundSize:
+                  config.toggles.showPreviewGrid !== false
+                    ? "10mm 10mm, 10mm 10mm, 5mm 5mm, 5mm 5mm"
+                    : undefined,
+                backgroundPosition: "top left",
               }}
               className="bg-white text-black shadow-2xl relative select-none flex flex-col justify-between overflow-visible print:shadow-none print:border-none print:block"
             >
@@ -1715,6 +1922,7 @@ export default function ReportCanvasDesigner() {
             margin: 0 !important;
             border: none !important;
             box-shadow: none !important;
+            background-image: none !important;
             overflow: visible !important;
           }
 

@@ -1,54 +1,46 @@
 import { useState, useEffect, useCallback } from "react";
 import { authLogin, authLogout, authMe } from "../services/api";
-
-const USER_STORAGE_KEY = "lims_user_session";
-
-function getStoredUser() {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = localStorage.getItem(USER_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
-
-function setStoredUser(user) {
-  if (typeof window === "undefined") return;
-  try {
-    if (user) {
-      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
-    } else {
-      localStorage.removeItem(USER_STORAGE_KEY);
-    }
-  } catch {
-    // ignore
-  }
-}
+import {
+  clearAllLimsCache,
+  getSessionUserCookie,
+  isInactivityExpired,
+  setSessionUserCookie,
+  touchLimsActivity,
+} from "../utils/limsCache";
 
 export function useAuth() {
-  const [user, setUser] = useState(getStoredUser);
-  const [loading, setLoading] = useState(() => !getStoredUser());
+  const [user, setUser] = useState(() => getSessionUserCookie());
+  const [loading, setLoading] = useState(() => !getSessionUserCookie());
   const [authError, setAuthError] = useState("");
 
-  // Validate session on mount / background verification
+  // Validate session on mount against server HttpOnly session cookie
   useEffect(() => {
     let active = true;
+
+    if (isInactivityExpired()) {
+      clearAllLimsCache();
+      Promise.resolve().then(() => {
+        if (active) {
+          setUser(null);
+          setLoading(false);
+        }
+      });
+      return () => {
+        active = false;
+      };
+    }
 
     authMe()
       .then((data) => {
         if (active && data?.user) {
           setUser(data.user);
-          setStoredUser(data.user);
+          setSessionUserCookie(data.user);
         }
       })
       .catch((err) => {
-        if (active) {
-          // If server explicitly responds 401 Unauthorized, clear cached session
-          if (err?.status === 401) {
-            setUser(null);
-            setStoredUser(null);
-          }
+        if (active && err?.status === 401) {
+          clearAllLimsCache();
+          setUser(null);
         }
       })
       .finally(() => {
@@ -62,15 +54,61 @@ export function useAuth() {
     };
   }, []);
 
+  // Listen for 401 Unauthorized responses from API client
   useEffect(() => {
     function handleUnauthorized() {
+      clearAllLimsCache();
       setUser(null);
-      setStoredUser(null);
-      setAuthError("Your session has expired. Please sign in again.");
+      setAuthError("Your session has expired after inactivity. Please sign in again.");
     }
     window.addEventListener("lims:unauthorized", handleUnauthorized);
     return () => window.removeEventListener("lims:unauthorized", handleUnauthorized);
   }, []);
+
+  // Track user interaction to refresh 6-hour cookies & enforce 6-hour inactivity logout
+  useEffect(() => {
+    if (!user) return undefined;
+
+    function handleUserActivity() {
+      if (isInactivityExpired()) {
+        clearAllLimsCache();
+        setUser(null);
+        setAuthError("Session terminated after 6 hours of inactivity. Please sign in again.");
+        void authLogout().catch(() => {});
+        return;
+      }
+      touchLimsActivity();
+    }
+
+    const activityEvents = ["pointerdown", "keydown", "touchstart", "scroll"];
+    activityEvents.forEach((evt) =>
+      window.addEventListener(evt, handleUserActivity, { passive: true })
+    );
+
+    const checkInterval = setInterval(() => {
+      if (isInactivityExpired()) {
+        clearAllLimsCache();
+        setUser(null);
+        setAuthError("Session terminated after 6 hours of inactivity. Please sign in again.");
+        void authLogout().catch(() => {});
+      }
+    }, 60 * 1000);
+
+    function handleVisibility() {
+      if (document.visibilityState === "visible") {
+        handleUserActivity();
+      }
+    }
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      activityEvents.forEach((evt) =>
+        window.removeEventListener(evt, handleUserActivity)
+      );
+      document.removeEventListener("visibilitychange", handleVisibility);
+      clearInterval(checkInterval);
+    };
+  }, [user]);
 
   const login = useCallback(async (labCode, username, password) => {
     setAuthError("");
@@ -78,7 +116,7 @@ export function useAuth() {
       const res = await authLogin(labCode, username, password);
       if (res?.user) {
         setUser(res.user);
-        setStoredUser(res.user);
+        setSessionUserCookie(res.user);
         return res.user;
       }
       throw new Error("Login failed. No user profile returned.");
@@ -94,8 +132,8 @@ export function useAuth() {
     } catch {
       // Ignored during client-side logout
     } finally {
+      clearAllLimsCache();
       setUser(null);
-      setStoredUser(null);
     }
   }, []);
 

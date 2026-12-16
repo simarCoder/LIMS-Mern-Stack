@@ -13,9 +13,17 @@ import {
   Thermometer,
   User,
   FlaskConical,
+  Barcode,
+  Printer,
 } from "lucide-react";
 import TubeGraphic from "./TubeGraphic";
-import { TUBES_CATALOG } from "./tubeTypes";
+import BarcodeSvg from "./BarcodeSvg";
+import PrintBarcodeLabels from "./PrintBarcodeLabels";
+import {
+  TUBES_CATALOG,
+  ensureSpecimensHaveBarcodes,
+  generateSpecimenBarcode,
+} from "./tubeTypes";
 
 export default function SampleCollectionModal({
   isOpen,
@@ -25,12 +33,15 @@ export default function SampleCollectionModal({
   onSave,
   onClose,
 }) {
-  const [specimens, setSpecimens] = useState(() => initialSpecimens);
+  const [specimens, setSpecimens] = useState(() =>
+    ensureSpecimensHaveBarcodes(initialSpecimens, order),
+  );
   const [selectedNewSpecimenId, setSelectedNewSpecimenId] = useState(
     TUBES_CATALOG[0]?.id || "serum_sst",
   );
   const [isMaximized, setIsMaximized] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showBarcodeModal, setShowBarcodeModal] = useState(false);
   const baseId = useId();
 
   if (!isOpen) return null;
@@ -106,6 +117,7 @@ export default function SampleCollectionModal({
       site: def.defaultSite || "Left Arm",
       temperature: def.defaultTemp || "Room Temp (20-25°C)",
       assignedTests: ["Added Tube"],
+      barcode: generateSpecimenBarcode(order, specimens.length),
     };
 
     setSpecimens((prev) => [...prev, newSpecimen]);
@@ -515,6 +527,38 @@ export default function SampleCollectionModal({
                         </div>
                       </div>
 
+                      {/* Barcode & Machine Assignment */}
+                      <div className="pt-0.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
+                        <div className="space-y-1 flex-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                              <Barcode size={12} className="text-slate-700" />
+                              <span>Sample Barcode</span>
+                            </span>
+                            {(item.assignedMachines || []).map((m) => (
+                              <span
+                                key={m}
+                                className="rounded bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-indigo-700"
+                              >
+                                {m}
+                              </span>
+                            ))}
+                          </div>
+                          <input
+                            type="text"
+                            value={item.barcode || ""}
+                            onChange={(e) => updateSpecimen(idx, "barcode", e.target.value)}
+                            placeholder="Sample barcode"
+                            className="h-8 w-full max-w-[200px] rounded-md border border-slate-300 bg-white px-2.5 font-mono text-xs font-bold text-slate-900 outline-none focus:border-teal-600"
+                          />
+                        </div>
+                        {item.barcode && (
+                          <div className="w-40 shrink-0 rounded border border-slate-200 bg-white p-1.5">
+                            <BarcodeSvg value={item.barcode} height={24} fontSize={9} />
+                          </div>
+                        )}
+                      </div>
+
                       {/* Assigned Tests Tag */}
                       <div className="pt-0.5">
                         <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
@@ -577,8 +621,18 @@ export default function SampleCollectionModal({
             </button>
           </div>
 
-          {/* Save & Close buttons */}
-          <div className="flex items-center gap-2">
+          {/* Save, Print Barcodes & Close buttons */}
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setShowBarcodeModal(true)}
+              disabled={specimens.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-3.5 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-slate-800 disabled:opacity-40 transition cursor-pointer"
+            >
+              <Printer size={14} />
+              <span>Print Barcodes</span>
+            </button>
+
             <button
               type="button"
               onClick={handleSubmit}
@@ -603,6 +657,16 @@ export default function SampleCollectionModal({
           </div>
         </div>
       </div>
+
+      {showBarcodeModal && (
+        <PrintBarcodeLabels
+          isOpen={showBarcodeModal}
+          order={order}
+          patient={patient}
+          specimens={specimens}
+          onClose={() => setShowBarcodeModal(false)}
+        />
+      )}
     </div>
   );
 }

@@ -57,10 +57,18 @@ def run_suite():
     assert client.delete("/api/patients/1").status_code == 403
     print("[2] Staff role read access & 403 Forbidden gates passed.")
 
-    # 3. Admin role: Referring Doctors + Commission calculation + Lab Settings DB persistence
+    # 3. Admin role: Blocked from Developer-only Settings, allowed Referring Doctors + Verification
     client.post("/api/auth/logout")
     r = client.post("/api/auth/login", json={"lab_code": "LAB01", "username": "admin", "password": "admin123"})
     assert r.status_code == 200
+    assert client.put("/api/settings/report", json={"report_config": {}}).status_code == 403
+    assert client.put("/api/settings/receipt", json={"receipt_config": {}}).status_code == 403
+    assert client.get("/api/settings/users").status_code == 403
+
+    # Developer role: Lab Settings DB persistence + User Password management
+    client.post("/api/auth/logout")
+    r_dev = client.post("/api/auth/login", json={"lab_code": "LAB01", "username": "developer", "password": "dev123"})
+    assert r_dev.status_code == 200
 
     # Save report & receipt configs to DB and verify retrieval
     r_rep = client.put("/api/settings/report", json={"report_config": {"page": {"marginTopMm": 12}, "toggles": {"warnOnDueReportRelease": True}}})
@@ -74,7 +82,20 @@ def run_suite():
     assert cfg_json["report_config"]["page"]["marginTopMm"] == 12
     assert cfg_json["receipt_config"]["facility"]["name"] == "Labora+ Test DB Lab"
     assert cfg_json["lab"]["lab_name"] == "Labora+ Test DB Lab"
-    print("[3] Lab settings PostgreSQL/SQLite persistence passed.")
+
+    # Developer lists users and changes staff password
+    r_users = client.get("/api/settings/users")
+    assert r_users.status_code == 200
+    users_list = r_users.get_json()["users"]
+    staff_u = next(u for u in users_list if u["role"] == "user")
+    assert client.put(f"/api/settings/users/{staff_u['user_id']}/password", json={"new_password": "newstaff99"}).status_code == 200
+    client.post("/api/auth/logout")
+    assert client.post("/api/auth/login", json={"lab_code": "LAB01", "username": staff_u["username"], "password": "newstaff99"}).status_code == 200
+
+    # Switch back to Admin for Doctors & Verification checks
+    client.post("/api/auth/logout")
+    assert client.post("/api/auth/login", json={"lab_code": "LAB01", "username": "admin", "password": "admin123"}).status_code == 200
+    print("[3] Developer-only settings, user password updates & Admin 403 gates passed.")
 
     # Create Referring Doctor (15% commission)
     r_doc = client.post("/api/doctors", json={

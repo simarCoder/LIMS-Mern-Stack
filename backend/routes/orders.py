@@ -139,10 +139,11 @@ def update_order_specimens(order_id):
             (sample_val, row["patient_record_id"]),
         )
         connection.commit()
+        include_subtests = request.args.get("lite") != "1"
         updated_row = connection.execute("SELECT * FROM lab_orders WHERE id = ?", (order_id,)).fetchone()
         return jsonify({
             "message": "Specimens and sample collection updated.",
-            "order": order_to_dict(connection, updated_row),
+            "order": orders_to_dicts(connection, [updated_row], include_subtests=include_subtests)[0],
         })
     except sqlite3.Error:
         connection.rollback()
@@ -656,7 +657,7 @@ def list_samples_queue():
         f"""
         SELECT
             COUNT(*) AS all_cnt,
-            SUM(CASE WHEN COALESCE(sample_collected, 0) = 1 THEN 1 ELSE 0 END) AS collected_cnt
+            SUM(CASE WHEN sample_collected = 1 THEN 1 ELSE 0 END) AS collected_cnt
         FROM lab_orders
         WHERE {base_where}
         """,
@@ -671,10 +672,10 @@ def list_samples_queue():
     status_where = base_where
     total_matching = all_cnt
     if status_filter == "collected":
-        status_where = f"({base_where}) AND COALESCE(sample_collected, 0) = 1"
+        status_where = f"({base_where}) AND sample_collected = 1"
         total_matching = collected_cnt
     elif status_filter == "pending":
-        status_where = f"({base_where}) AND COALESCE(sample_collected, 0) = 0"
+        status_where = f"({base_where}) AND sample_collected = 0"
         total_matching = pending_cnt
 
     offset = (page - 1) * limit
@@ -682,7 +683,8 @@ def list_samples_queue():
         f"SELECT * FROM lab_orders WHERE {status_where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
         [*base_params, limit, offset],
     ).fetchall()
-    items = orders_to_dicts(connection, rows)
+    # Skip heavy lab_order_subtests query since sample queue only needs order, patient, tests & specimens
+    items = orders_to_dicts(connection, rows, include_subtests=False)
 
     return jsonify({
         "items": items,
