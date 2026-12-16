@@ -213,7 +213,7 @@ export default function PrintReceipt({
             </div>
             <div className="flex items-baseline gap-1.5 overflow-hidden">
               <span className="font-extrabold text-slate-900 w-36 shrink-0">
-                {labels.sampleDate} :
+                {labels.RegDate} :
               </span>
               <span className="font-bold text-black truncate">
                 {receipt.sample_collected || receipt.patient?.sample_collected
