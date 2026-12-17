@@ -22,7 +22,7 @@ import {
   fetchDoctorCommissions,
 } from "../services/api";
 import DateFilterBar from "../components/common/DateFilterBar";
-import { toISODate } from "../components/common/DateFilterBar";
+import { toISODate } from "../utils/dateFilter";
 
 const fmtMoney = (val) =>
   `₹${Number(val || 0).toLocaleString("en-IN", {

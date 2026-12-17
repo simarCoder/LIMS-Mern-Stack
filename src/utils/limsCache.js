@@ -8,7 +8,7 @@
  *   coupled to the 6-hour inactivity cookie so all temporary fetches auto-terminate after
  *   6 hours of inactivity.
  */
-import { toISODate } from "../components/common/DateFilterBar";
+import { toISODate } from "./dateFilter";
 
 export const PAGE_SIZE = 50;
 export const BATCH_PAGES = 2;

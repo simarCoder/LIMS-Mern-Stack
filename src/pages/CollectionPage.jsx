@@ -31,7 +31,8 @@ import {
   saveViewState,
   setCachedBatch,
 } from "../utils/limsCache";
-import DateFilterBar, { toISODate } from "../components/common/DateFilterBar";
+import DateFilterBar from "../components/common/DateFilterBar";
+import { toISODate } from "../utils/dateFilter";
 import PaginationBar from "../components/common/PaginationBar";
 
 const fmtMoney = (val) =>

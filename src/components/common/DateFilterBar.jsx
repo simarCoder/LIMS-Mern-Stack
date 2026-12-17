@@ -6,65 +6,7 @@ import {
   X,
   Check,
 } from "lucide-react";
-
-/**
- * Format a Date to 'YYYY-MM-DD'
- */
-export function toISODate(d) {
-  if (!d) return "";
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-/**
- * Helper to check if a date string falls inside the chosen filter range.
- */
-export function isDateWithinRange(dateStr, range) {
-  if (!range || range.type === "all") return true;
-  if (!dateStr) return false;
-
-  const itemDate = new Date(dateStr);
-  if (Number.isNaN(itemDate.getTime())) return false;
-
-  const now = new Date();
-  const todayStr = toISODate(now);
-
-  if (range.type === "today") {
-    return toISODate(itemDate) === todayStr;
-  }
-
-  if (range.type === "yesterday") {
-    const yesterday = new Date(now);
-    yesterday.setDate(now.getDate() - 1);
-    return toISODate(itemDate) === toISODate(yesterday);
-  }
-
-  if (range.type === "this_month") {
-    return (
-      itemDate.getFullYear() === now.getFullYear() &&
-      itemDate.getMonth() === now.getMonth()
-    );
-  }
-
-  if (range.type === "last_month") {
-    const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    return (
-      itemDate.getFullYear() === lastMonth.getFullYear() &&
-      itemDate.getMonth() === lastMonth.getMonth()
-    );
-  }
-
-  if (range.type === "custom") {
-    const itemISODate = toISODate(itemDate);
-    if (range.fromDate && itemISODate < range.fromDate) return false;
-    if (range.toDate && itemISODate > range.toDate) return false;
-    return true;
-  }
-
-  return true;
-}
+import { toISODate } from "../../utils/dateFilter";
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",

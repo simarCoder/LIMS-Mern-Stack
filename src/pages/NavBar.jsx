@@ -14,7 +14,6 @@ import {
   Shield,
   Code2,
   UserCheck,
-  Keyboard,
   Menu,
   X,
   Snowflake,
