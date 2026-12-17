@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import {
-  Microscope,
   Building2,
   User,
   Lock,
@@ -211,7 +210,7 @@ export default function LoginPage({ onLoginSuccess, authError: initialError = ""
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 overflow-hidden"
       >
-        <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-sky-200/12 via-white/[0.03] to-transparent" />
+        <div className="absolute inset-x-0 top-0 h-28 bg-linear-to-b from-sky-200/12 via-white/3 to-transparent" />
         {LOGIN_SNOWFLAKES.map((flake, idx) => (
           <span
             key={idx}

@@ -6,8 +6,14 @@ import ErrorBoundary from "./components/common/ErrorBoundary.jsx";
 import SnowflakeLoaderOverlay from "./components/common/SnowflakeLoaderOverlay.jsx";
 import { clearAllLimsCache } from "./utils/limsCache.js";
 import { fetchLabSettings } from "./services/api.js";
-import { saveReportConfig, normalizeReportConfig } from "./components/settings/reportConfig.js";
-import { saveReceiptConfig, normalizeReceiptConfig } from "./components/patients/receiptConfig.js";
+import {
+  saveReportConfig,
+  normalizeReportConfig,
+} from "./components/settings/reportConfig.js";
+import {
+  saveReceiptConfig,
+  normalizeReceiptConfig,
+} from "./components/patients/receiptConfig.js";
 import { useRouting } from "./hooks/useRouting.js";
 import { useAuth } from "./hooks/useAuth.js";
 import { useKeepAlive } from "./hooks/useKeepAlive.js";
@@ -24,7 +30,14 @@ const DoctorsPage = lazy(() => import("./pages/DoctorsPage.jsx"));
 
 export default function App() {
   const { route, navigateTo, page } = useRouting();
-  const { user, isAuthenticated, loading: authLoading, login, logout, authError } = useAuth();
+  const {
+    user,
+    isAuthenticated,
+    loading: authLoading,
+    login,
+    logout,
+    authError,
+  } = useAuth();
   // Keep Render backend alive every 13 minutes whenever app is open (especially once logged in)
   useKeepAlive(!authLoading);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
@@ -37,7 +50,11 @@ export default function App() {
       setNetworkSlow(Boolean(e?.detail?.slow));
     }
     window.addEventListener("lims:network-activity", handleNetworkActivity);
-    return () => window.removeEventListener("lims:network-activity", handleNetworkActivity);
+    return () =>
+      window.removeEventListener(
+        "lims:network-activity",
+        handleNetworkActivity,
+      );
   }, []);
 
   useKeyboardShortcuts({
@@ -49,14 +66,22 @@ export default function App() {
 
   // Ensure unauthenticated users are directed to /login in the browser URL bar
   useEffect(() => {
-    if (!authLoading && !isAuthenticated && window.location.pathname !== "/login") {
+    if (
+      !authLoading &&
+      !isAuthenticated &&
+      window.location.pathname !== "/login"
+    ) {
       navigateTo("/login", true);
     }
   }, [authLoading, isAuthenticated, navigateTo]);
 
   // If user is authenticated and visits /login, automatically direct them to Dashboard (/)
   useEffect(() => {
-    if (!authLoading && isAuthenticated && (window.location.pathname === "/login" || route.path === "/login")) {
+    if (
+      !authLoading &&
+      isAuthenticated &&
+      (window.location.pathname === "/login" || route.path === "/login")
+    ) {
       navigateTo("/", true);
     }
   }, [authLoading, isAuthenticated, route.path, navigateTo]);
@@ -134,7 +159,12 @@ export default function App() {
     switch (page) {
       case "Dashboard":
       case "Login":
-        return <DashboardUI patients={patients} onNavigate={handleDashboardNavigate} />;
+        return (
+          <DashboardUI
+            patients={patients}
+            onNavigate={handleDashboardNavigate}
+          />
+        );
       case "Patients":
         return (
           <PatientsPage
@@ -152,9 +182,12 @@ export default function App() {
         if ((user?.role || "").toLowerCase() !== "developer") {
           return (
             <div className="flex h-72 flex-col items-center justify-center rounded-2xl border border-rose-200 bg-white p-8 text-center shadow-xs">
-              <h2 className="text-lg font-bold text-slate-900">Developer Access Only</h2>
+              <h2 className="text-lg font-bold text-slate-900">
+                Developer Access Only
+              </h2>
               <p className="mt-1 text-xs text-slate-500 max-w-md">
-                System Settings, Report Canvas, and User Passwords are restricted to Developer accounts.
+                System Settings, Report Canvas, and User Passwords are
+                restricted to Developer accounts.
               </p>
               <button
                 type="button"
@@ -176,9 +209,7 @@ export default function App() {
       default:
         return (
           <div className="flex h-72 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center shadow-xs">
-            <h2 className="text-lg font-bold text-slate-800">
-              Module: {page}
-            </h2>
+            <h2 className="text-lg font-bold text-slate-800">Module: {page}</h2>
             <button
               type="button"
               onClick={() => navigateTo("/")}
@@ -212,7 +243,6 @@ export default function App() {
         onToggleCollapse={() => setSidebarCollapsed((value) => !value)}
         user={user}
         onLogout={handleLogout}
-        onOpenShortcuts={() => setShortcutsOpen(true)}
       />
       <main className="ml-0 md:ml-18 min-w-0 flex-1 px-3 pt-17 pb-20 md:p-4 md:pt-4 md:pb-4 overflow-x-hidden transition-all print:ml-0 print:p-0 print:overflow-visible">
         <ErrorBoundary>
@@ -229,10 +259,10 @@ export default function App() {
           </Suspense>
         </ErrorBoundary>
       </main>
-      <ShortcutHelpModal
+      {/* <ShortcutHelpModal
         isOpen={shortcutsOpen}
         onClose={() => setShortcutsOpen(false)}
-      />
+      /> */}
     </div>
   );
 }

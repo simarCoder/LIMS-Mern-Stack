@@ -8,7 +8,6 @@ import {
   Wallet,
   Settings,
   ChevronLeft,
-  Microscope,
   Pin,
   LogOut,
   User as UserIcon,
@@ -40,15 +39,60 @@ const mobileQuickItems = [
   { name: "Dashboard", label: "Home", path: "/", icon: LayoutDashboard },
   { name: "Patients", label: "Patients", path: "/patients", icon: Users },
   { name: "Samples", label: "Samples", path: "/samples", icon: FlaskConical },
-  { name: "Diagnosis", label: "Diagnosis", path: "/diagnosis", icon: Stethoscope },
+  {
+    name: "Diagnosis",
+    label: "Diagnosis",
+    path: "/diagnosis",
+    icon: Stethoscope,
+  },
 ];
 
 const NAV_SNOWFLAKES = [
-  { left: "12%", size: 4.5, duration: "12s", delay: "-2s", drift: "8px", opacity: 0.55, z: "18px" },
-  { left: "34%", size: 3.5, duration: "15s", delay: "-6s", drift: "-6px", opacity: 0.5, z: "12px" },
-  { left: "58%", size: 5.5, duration: "14s", delay: "-9s", drift: "10px", opacity: 0.45, z: "26px" },
-  { left: "78%", size: 3.5, duration: "11s", delay: "-4s", drift: "-8px", opacity: 0.6, z: "14px" },
-  { left: "90%", size: 4.5, duration: "16s", delay: "-11s", drift: "6px", opacity: 0.45, z: "22px" },
+  {
+    left: "12%",
+    size: 4.5,
+    duration: "12s",
+    delay: "-2s",
+    drift: "8px",
+    opacity: 0.55,
+    z: "18px",
+  },
+  {
+    left: "34%",
+    size: 3.5,
+    duration: "15s",
+    delay: "-6s",
+    drift: "-6px",
+    opacity: 0.5,
+    z: "12px",
+  },
+  {
+    left: "58%",
+    size: 5.5,
+    duration: "14s",
+    delay: "-9s",
+    drift: "10px",
+    opacity: 0.45,
+    z: "26px",
+  },
+  {
+    left: "78%",
+    size: 3.5,
+    duration: "11s",
+    delay: "-4s",
+    drift: "-8px",
+    opacity: 0.6,
+    z: "14px",
+  },
+  {
+    left: "90%",
+    size: 4.5,
+    duration: "16s",
+    delay: "-11s",
+    drift: "6px",
+    opacity: 0.45,
+    z: "22px",
+  },
 ];
 
 function SnowOverlay() {
@@ -58,7 +102,7 @@ function SnowOverlay() {
       className="pointer-events-none absolute inset-0 overflow-hidden"
     >
       {/* Frosted winter cap */}
-      <div className="absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-sky-200/18 via-white/[0.04] to-transparent" />
+      <div className="absolute inset-x-0 top-0 h-16 bg-linear-to-b from-sky-200/18 via-white/4 to-transparent" />
       {NAV_SNOWFLAKES.map((flake, idx) => (
         <span
           key={idx}
@@ -86,7 +130,6 @@ export default function NavBar({
   onToggleCollapse,
   user,
   onLogout,
-  onOpenShortcuts,
 }) {
   const [hovered, setHovered] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
@@ -147,7 +190,10 @@ export default function NavBar({
                 alt={`${BRAND.companyName} logo`}
                 className="h-full w-full object-contain rounded-md"
               />
-              <Snowflake size={9} className="absolute -top-1 -right-1 text-sky-100" />
+              <Snowflake
+                size={9}
+                className="absolute -top-1 -right-1 text-sky-100"
+              />
             </span>
             <div className="min-w-0">
               <span className="block text-sm font-extrabold leading-none tracking-tight text-white truncate">
@@ -201,7 +247,10 @@ export default function NavBar({
                     alt={`${BRAND.companyName} logo`}
                     className="h-full w-full object-contain rounded-lg"
                   />
-                  <Snowflake size={10} className="absolute -top-1 -right-1 text-sky-100" />
+                  <Snowflake
+                    size={10}
+                    className="absolute -top-1 -right-1 text-sky-100"
+                  />
                 </span>
                 <span className="min-w-0">
                   <span className="block text-base font-extrabold leading-none tracking-tight text-white truncate">
@@ -209,7 +258,9 @@ export default function NavBar({
                     <span className="text-teal-300">{BRAND.accentName}</span>
                   </span>
                   <span className="mt-0.5 block truncate text-[9px] font-bold tracking-[0.14em] text-sky-200/75">
-                    {user?.lab_code ? `${user.lab_code} · ${BRAND.tagline}` : BRAND.tagline}
+                    {user?.lab_code
+                      ? `${user.lab_code} · ${BRAND.tagline}`
+                      : BRAND.tagline}
                   </span>
                 </span>
               </div>
@@ -293,11 +344,14 @@ export default function NavBar({
                   <span className="pointer-events-none absolute -top-1.5 inset-x-1 opacity-0 group-hover:opacity-80 transition-opacity">
                     <SnowCap3D variant="nav" className="h-2.5" />
                   </span>
-                  <LogOut size={17} className="shrink-0 text-slate-300 group-hover:text-rose-400" />
+                  <LogOut
+                    size={17}
+                    className="shrink-0 text-slate-300 group-hover:text-rose-400"
+                  />
                   <span className="text-[13px] font-medium">Sign Out</span>
                 </button>
               )}
-              <div className="mt-2 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-2 text-[10px] text-slate-300 space-y-1">
+              <div className="mt-2 rounded-lg border border-white/10 bg-white/4 px-2.5 py-2 text-[10px] text-slate-300 space-y-1">
                 <p className="font-semibold text-sky-200/90 leading-snug">
                   {BRAND.description}
                 </p>
@@ -337,7 +391,9 @@ export default function NavBar({
               type="button"
               onClick={() => handleNavigate(item.path)}
               className={`flex flex-col items-center justify-center py-2 px-1 text-[10px] font-bold transition cursor-pointer ${
-                isActive ? "text-teal-300 bg-white/10" : "text-slate-300 hover:text-white"
+                isActive
+                  ? "text-teal-300 bg-white/10"
+                  : "text-slate-300 hover:text-white"
               }`}
             >
               <Icon size={18} strokeWidth={isActive ? 2.4 : 1.9} />
@@ -383,7 +439,10 @@ export default function NavBar({
               alt={`${BRAND.companyName} logo`}
               className="h-full w-full object-contain rounded-lg"
             />
-            <Snowflake size={10} className="absolute -top-1 -right-1 text-sky-100" />
+            <Snowflake
+              size={10}
+              className="absolute -top-1 -right-1 text-sky-100"
+            />
           </span>
           {!isCollapsed && (
             <span className="min-w-0">
@@ -392,7 +451,9 @@ export default function NavBar({
                 <span className="text-teal-300">{BRAND.accentName}</span>
               </span>
               <span className="mt-1 block truncate text-[9px] font-bold tracking-[0.14em] text-sky-200/75 uppercase">
-                {user?.lab_code ? `${user.lab_code} · ${BRAND.tagline}` : BRAND.tagline}
+                {user?.lab_code
+                  ? `${user.lab_code} · ${BRAND.tagline}`
+                  : BRAND.tagline}
               </span>
             </span>
           )}
@@ -427,36 +488,39 @@ export default function NavBar({
           <div className="relative z-10 mx-2 mb-2">
             {!isCollapsed ? (
               <div className="relative">
-                <SnowCap3D variant="nav" className="relative z-10 -mb-1.5 px-2 h-2.5" />
+                <SnowCap3D
+                  variant="nav"
+                  className="relative z-10 -mb-1.5 px-2 h-2.5"
+                />
                 <div className="rounded-xl border border-sky-200/20 bg-white/8 backdrop-blur-xs p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate text-sm font-bold text-white">
-                        {user.display_name || user.username}
-                      </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-sm font-bold text-white">
+                          {user.display_name || user.username}
+                        </span>
+                      </div>
+                      {/* <div className="mt-0.5 truncate text-[11px] text-slate-300">
+                        @{user.username}
+                      </div> */}
                     </div>
-                    <div className="mt-0.5 truncate text-[11px] text-slate-300">
-                      @{user.username}
-                    </div>
+
+                    {/* Role Badge (Developer / Admin / User) */}
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-black uppercase tracking-wider shrink-0 ${currentBadge.color}`}
+                    >
+                      <RoleIcon size={11} strokeWidth={2.5} />
+                      <span>{currentBadge.label}</span>
+                    </span>
                   </div>
 
-                  {/* Role Badge (Developer / Admin / User) */}
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-black uppercase tracking-wider shrink-0 ${currentBadge.color}`}
-                  >
-                    <RoleIcon size={11} strokeWidth={2.5} />
-                    <span>{currentBadge.label}</span>
-                  </span>
+                  {/* Lab Affiliation */}
+                  {user.lab_name && (
+                    <div className="mt-2 truncate text-[10px] font-medium text-slate-300 border-t border-white/10 pt-1.5">
+                      {user.lab_name}
+                    </div>
+                  )}
                 </div>
-
-                {/* Lab Affiliation */}
-                {user.lab_name && (
-                  <div className="mt-2 truncate text-[10px] font-medium text-slate-300 border-t border-white/10 pt-1.5">
-                    {user.lab_name}
-                  </div>
-                )}
-              </div>
               </div>
             ) : (
               <div
@@ -487,7 +551,7 @@ export default function NavBar({
             </ul>
           )}
 
-          {onOpenShortcuts && (
+          {/* {onOpenShortcuts && (
             <button
               type="button"
               onClick={onOpenShortcuts}
@@ -501,7 +565,9 @@ export default function NavBar({
               </span>
               <span className="flex items-center gap-3">
                 <Keyboard size={17} className="shrink-0" />
-                {!isCollapsed && <span className="text-[13px] font-medium">Shortcuts</span>}
+                {!isCollapsed && (
+                  <span className="text-[13px] font-medium">Shortcuts</span>
+                )}
               </span>
               {!isCollapsed && (
                 <kbd className="rounded border border-white/20 bg-white/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-200">
@@ -509,7 +575,7 @@ export default function NavBar({
                 </kbd>
               )}
             </button>
-          )}
+          )} */}
 
           {/* Logout Button */}
           {user && (
@@ -524,7 +590,10 @@ export default function NavBar({
               <span className="pointer-events-none absolute -top-1.5 inset-x-1 opacity-0 group-hover:opacity-80 transition-opacity">
                 <SnowCap3D variant="nav" className="h-2.5" />
               </span>
-              <LogOut size={17} className="shrink-0 text-slate-300 group-hover:text-rose-400" />
+              <LogOut
+                size={17}
+                className="shrink-0 text-slate-300 group-hover:text-rose-400"
+              />
               {!isCollapsed && (
                 <span className="text-[13px] font-medium text-slate-200 group-hover:text-rose-300">
                   Sign Out
@@ -557,7 +626,7 @@ export default function NavBar({
           </button>
 
           {!isCollapsed && (
-            <div className="mt-1 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-2 text-[10px] text-slate-300 space-y-1">
+            <div className="mt-1 rounded-lg border border-white/10 bg-white/4 px-2.5 py-2 text-[10px] text-slate-300 space-y-1">
               <p className="font-semibold text-sky-200/90 leading-snug">
                 {BRAND.description}
               </p>
