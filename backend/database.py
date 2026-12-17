@@ -137,6 +137,7 @@ CREATE TABLE IF NOT EXISTS sub_tests (
     st_type TEXT,
     st_unit TEXT,
     st_interpretation TEXT,
+    st_formula TEXT,
     FOREIGN KEY (ht_code) REFERENCES head_tests(ht_code) ON DELETE CASCADE
 );
 
@@ -192,6 +193,7 @@ CREATE TABLE IF NOT EXISTS lab_order_subtests (
     default_value_snapshot TEXT,
     ref_ranges_snapshot TEXT,
     interpretation_snapshot TEXT,
+    formula_snapshot TEXT,
     print_seq INTEGER NOT NULL DEFAULT 1,
     result_value TEXT,
     result_notes TEXT,
@@ -355,7 +357,8 @@ CREATE TABLE IF NOT EXISTS sub_tests (
     st_ref_ranges TEXT,
     st_type VARCHAR(64),
     st_unit VARCHAR(64),
-    st_interpretation TEXT
+    st_interpretation TEXT,
+    st_formula TEXT
 );
 
 CREATE TABLE IF NOT EXISTS lab_orders (
@@ -407,6 +410,7 @@ CREATE TABLE IF NOT EXISTS lab_order_subtests (
     default_value_snapshot VARCHAR(255),
     ref_ranges_snapshot TEXT,
     interpretation_snapshot TEXT,
+    formula_snapshot TEXT,
     print_seq INTEGER NOT NULL DEFAULT 1,
     result_value VARCHAR(255),
     result_notes TEXT,
@@ -827,7 +831,15 @@ CLINICAL_CATALOG = [
         "ht_amount": 100,
         "ht_type": "Single",
         "ht_ref_ranges": "ADA Criteria: Normal: 70 - 99 mg/dL; Prediabetes: 100 - 125 mg/dL",
-        "ht_interpretation": "Standard plasma glucose determination after 8-10h fast",
+        "ht_interpretation": (
+            "Interpretation (In accordance with the American Diabetes Association guidelines):\n"
+            "• A fasting plasma glucose level below 100 mg/dl is considered normal.\n"
+            "• A fasting plasma glucose level between 100-126 mg/dl is considered as glucose intolerant or pre-diabetic. "
+            "A fasting and post-prandial blood sugar test (after consumption of 75 gm of glucose) is recommended for all such patients.\n"
+            "• A fasting plasma glucose level of above 126 mg/dl is highly suggestive of a diabetic state. "
+            "A repeat fasting test is strongly recommended for all such patients. "
+            "A fasting plasma glucose level in excess of 126 mg/dl on both occasions is confirmatory of a diabetic state."
+        ),
         "sub_tests": [
             ("Fasting Plasma Glucose", "Numeric", "mg/dL", "GOD-POD Enzymatic", "70 - 100", 1),
         ],
@@ -863,7 +875,19 @@ EM200_CATALOG_TESTS = [
         "ht_amount": 450,
         "ht_type": "Profile",
         "ht_ref_ranges": "ADA: Normal < 5.7%, Prediabetes 5.7 - 6.4%, Diabetes >= 6.5%",
-        "ht_interpretation": "3-month average glycemic control assessment",
+        "ht_interpretation": (
+            "The test is approved by NGSP for patient sample testing.\n"
+            "Interpretation:\n"
+            "• Metabolically normal patients: < 5.7 %\n"
+            "• Pre-diabetic: 5.7 - 6.4 %\n"
+            "• Diabetic: > 6.4 %\n\n"
+            "Glycosylated hemoglobin or HbA1C is a reliable indicator of mean plasma glucose levels for a period of 8-12 weeks "
+            "preceding the date on which the test is performed and is a more reliable indicator of overall blood sugar control in known "
+            "diabetic patients than blood sugar levels. A value of less than 5.7 % is usually seen in metabolically normal patients, "
+            "however diabetics with very good control can also yield similar values. The HbA1c test, thus cannot be used to differentiate "
+            "between diabetic patients with very good control over the plasma glucose levels from metabolically normal, non-diabetic subjects "
+            "as both groups may reveal very similar values in the assay."
+        ),
         "sub_tests": [
             ("HbA1c (Glycated Hemoglobin)", "Numeric", "%", "Turbidimetric Immunoassay", "Normal: < 5.7, Prediabetes: 5.7 - 6.4, Diabetes: >= 6.5", 1),
             ("Mean Blood Glucose (MBG)", "Numeric", "%", "Calculated (EM200)", "70 - 126", 2),
@@ -1208,6 +1232,413 @@ def ensure_em200_catalog(connection):
         )
 
 
+EXTRA_CLINICAL_TESTS = [
+    {
+        "ht_code": "ESR",
+        "ht_name": "Erythrocyte Sedimentation Rate (ESR)",
+        "ht_heading": "Haematology",
+        "ht_status": 1,
+        "ht_amount": 100,
+        "ht_type": "Single",
+        "ht_ref_ranges": "2 - 12 mm",
+        "ht_specimen_type": "edta",
+        "ht_interpretation": (
+            "Erythrocyte Sedimentation Rate (ESR):\n"
+            "ESR is a test that indirectly measures the degree of inflammation present in the body. "
+            "The test actually measures the rate of fall of erythrocytes (Red blood cells) in a sample of blood. "
+            "Results are reported as millimeters.\n"
+            "The red blood cells normally settle out relatively slowly, leaving little clear plasma. "
+            "Faster rate in the presence of an increased level of proteins, particularly proteins called acute phase reactants. "
+            "The level of acute phase reactants such as C-reactive proteins (CRP) & fibrinogen increases in the blood in response to inflammation. "
+            "Inflammation is part of the body's immune response. It can be acute, developing rapidly after trauma, injury or infection, "
+            "or can occur over an extended time (Chronic) with conditions such as autoimmune diseases or cancer.\n"
+            "The ESR is not diagnostic, it is a non-specific test that may be elevated in a number of these different conditions. "
+            "It provides general information about the presence or absence of an inflammatory condition."
+        ),
+        "sub_tests": [
+            ("Erythrocyte Sedimentation Rate (ESR)", "Numeric", "mm", "Westergren / Automated", "2 - 12", 1),
+        ],
+    },
+    {
+        "ht_code": "VIT_D",
+        "ht_name": "Vitamin D (25 Hydroxy)",
+        "ht_heading": "Immunology",
+        "ht_status": 1,
+        "ht_amount": 950,
+        "ht_type": "Single",
+        "ht_ref_ranges": "30 - 100 ng/mL",
+        "ht_specimen_type": "plain_serum",
+        "ht_interpretation": (
+            "Reference Categories (ng/mL):\n"
+            "• Deficiency: < 20\n"
+            "• Insufficiency: 21 - 29\n"
+            "• Sufficiency: 30 - 100\n"
+            "• Intoxication: > 150\n\n"
+            "Vitamin D compounds are derived from dietary ergocalciferol (from plants, VitD2) or cholecalciferol (from animals, VitD3), "
+            "or by conversion of 7-dihydrocholesterol to VitD3 in the skin upon ultraviolet exposure. VitD2 and VitD3 are subsequently "
+            "25-hydroxylated in the liver to 25-OH-VitD. 25-OH-VitD represents the main body reservoir and transport form of vitamin D, "
+            "being stored in adipose tissue and tightly bound by a transport protein while in circulation. A fraction of circulating 25-OH-VitD "
+            "is converted to its active metabolites 1,25-dihydroxy vitamin D2 and D3 (1,25-OH-VitD), mainly by the kidneys. This process is "
+            "regulated by parathyroid hormone (PTH). VitD plays a primary role in the maintenance of calcium homeostasis. Mild-to-modest deficiency "
+            "can be associated with osteoporosis or secondary hyperparathyroidism. Severe deficiency may lead to failure to mineralize newly formed "
+            "osteoid in bone, resulting in rickets in children and osteomalacia in adults. Reasons for suboptimal 25-OH-VitD levels include lack of "
+            "sunshine exposure, a particular problem in India; inadequate intake; malabsorption (eg, due to Celiac disease); depressed hepatic vitamin D "
+            "25-hydroxylase activity, secondary to advanced liver disease; and enzyme-inducing drugs, in particular many antiepileptic drugs, including "
+            "phenytoin, phenobarbital, and carbamazepine, that increase 25-OH-VitD metabolism. Hypervitaminosis D is rare, and is only seen after "
+            "prolonged exposure to extremely high doses of vitamin D. When it occurs, it can result in severe hypercalcemia and hyperphosphatemia.\n"
+            "Caution: Replacement therapy in deficient individuals must be monitored by periodic assessment of Vitamin D levels in order to prevent hypervitaminosis D."
+        ),
+        "sub_tests": [
+            ("Vitamin D (25 Hydroxy)", "Numeric", "ng/mL", "CLIA", "30 - 100", 1),
+        ],
+    },
+    {
+        "ht_code": "VIT_B12",
+        "ht_name": "Vitamin B12",
+        "ht_heading": "Immunology",
+        "ht_status": 1,
+        "ht_amount": 650,
+        "ht_type": "Single",
+        "ht_ref_ranges": "206 - 765 pg/ml",
+        "ht_specimen_type": "plain_serum",
+        "ht_interpretation": (
+            "Please note change in biological reference interval.\n"
+            "Interpretation: Vitamin B12 (cobalamin) is necessary for hematopoiesis and normal neuronal function. "
+            "In humans, it is obtained only from animal proteins and requires intrinsic factor (IF) for absorption. "
+            "The body uses its vitamin B12 stores very economically, reabsorbing vitamin B12 from the ileum and returning it to the liver; very little is excreted.\n"
+            "Increased Serum B12: Ingestion of vitamin C, Ingestion of estrogens, Ingestion of vitamin A, Hepatocellular injury, Myeloproliferative disorder, Uremia.\n"
+            "Decreased Serum B12: Pregnancy, Aspirin, Anticonvulsants, Colchicine, Ethanol ingestion, Contraceptive hormones, Smoking, Hemodialysis, Multiple myeloma."
+        ),
+        "sub_tests": [
+            ("Vitamin B12", "Numeric", "pg/ml", "CLIA", "206 - 765", 1),
+        ],
+    },
+]
+
+STANDARD_INTERPRETATIONS = {
+    "FBS": (
+        "Interpretation (In accordance with the American Diabetes Association guidelines):\n"
+        "• A fasting plasma glucose level below 100 mg/dl is considered normal.\n"
+        "• A fasting plasma glucose level between 100-126 mg/dl is considered as glucose intolerant or pre-diabetic. "
+        "A fasting and post-prandial blood sugar test (after consumption of 75 gm of glucose) is recommended for all such patients.\n"
+        "• A fasting plasma glucose level of above 126 mg/dl is highly suggestive of a diabetic state. "
+        "A repeat fasting test is strongly recommended for all such patients. "
+        "A fasting plasma glucose level in excess of 126 mg/dl on both occasions is confirmatory of a diabetic state."
+    ),
+    "HBA1C": (
+        "The test is approved by NGSP for patient sample testing.\n"
+        "Interpretation:\n"
+        "• Metabolically normal patients: < 5.7 %\n"
+        "• Pre-diabetic: 5.7 - 6.4 %\n"
+        "• Diabetic: > 6.4 %\n\n"
+        "Glycosylated hemoglobin or HbA1C is a reliable indicator of mean plasma glucose levels for a period of 8-12 weeks "
+        "preceding the date on which the test is performed and is a more reliable indicator of overall blood sugar control in known "
+        "diabetic patients than blood sugar levels. A value of less than 5.7 % is usually seen in metabolically normal patients, "
+        "however diabetics with very good control can also yield similar values. The HbA1c test, thus cannot be used to differentiate "
+        "between diabetic patients with very good control over the plasma glucose levels from metabolically normal, non-diabetic subjects "
+        "as both groups may reveal very similar values in the assay."
+    ),
+    "ESR": EXTRA_CLINICAL_TESTS[0]["ht_interpretation"],
+    "VIT_D": EXTRA_CLINICAL_TESTS[1]["ht_interpretation"],
+    "VIT_B12": EXTRA_CLINICAL_TESTS[2]["ht_interpretation"],
+}
+
+_LEGACY_PLACEHOLDER_INTERPRETATIONS = {
+    "fasting plasma glucose measurement",
+    "standard plasma glucose determination after 8-10h fast",
+    "long-term glycemic control (3-month average)",
+    "long-term glycemic control & estimated average glucose",
+    "3-month average glycemic control assessment",
+}
+
+
+def ensure_clinical_interpretations(connection):
+    """Idempotently ensure ESR, Vitamin D, Vitamin B12 exist and populate standard clinical interpretations."""
+    for item in EXTRA_CLINICAL_TESTS:
+        existing_ht = connection.execute(
+            "SELECT head_test_id FROM head_tests WHERE UPPER(ht_code) = UPPER(?)",
+            (item["ht_code"],),
+        ).fetchone()
+        if existing_ht is None:
+            connection.execute(
+                """
+                INSERT INTO head_tests (
+                    ht_code, ht_name, ht_heading, ht_status, ht_amount,
+                    ht_type, ht_ref_ranges, ht_interpretation, ht_specimen_type
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    item["ht_code"], item["ht_name"], item["ht_heading"],
+                    item["ht_status"], item["ht_amount"], item["ht_type"],
+                    item["ht_ref_ranges"], item["ht_interpretation"], item["ht_specimen_type"],
+                ),
+            )
+        existing_sts = connection.execute(
+            "SELECT st_name FROM sub_tests WHERE UPPER(ht_code) = UPPER(?)",
+            (item["ht_code"],),
+        ).fetchall()
+        existing_names = {str(r["st_name"]).strip().lower() for r in existing_sts}
+        for st in item["sub_tests"]:
+            if st[0].strip().lower() in existing_names:
+                continue
+            connection.execute(
+                """
+                INSERT INTO sub_tests (
+                    ht_code, st_name, st_type, st_unit, st_method,
+                    st_ref_ranges, st_print_seq
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (item["ht_code"], st[0], st[1], st[2], st[3], st[4], st[5]),
+            )
+
+    code_aliases = {
+        "FBS": ("FBS", "FASTING_BLOOD_SUGAR", "GLUCOSE_FASTING"),
+        "HBA1C": ("HBA1C", "GLYCOSYLATED_HAEMOGLOBIN"),
+        "ESR": ("ESR",),
+        "VIT_D": ("VIT_D", "VITAMIN_D", "VITD", "25_OH_VITAMIN_D"),
+        "VIT_B12": ("VIT_B12", "VITAMIN_B12", "B12"),
+    }
+    rows = connection.execute(
+        "SELECT head_test_id, ht_code, ht_name, ht_interpretation FROM head_tests"
+    ).fetchall()
+    for r in rows:
+        code_up = (r["ht_code"] or "").strip().upper()
+        name_lo = (r["ht_name"] or "").strip().lower()
+        current_interp = (r["ht_interpretation"] or "").strip()
+        if current_interp and current_interp.lower() not in _LEGACY_PLACEHOLDER_INTERPRETATIONS:
+            continue
+
+        target_key = None
+        for canonical, aliases in code_aliases.items():
+            if code_up in aliases:
+                target_key = canonical
+                break
+        if not target_key:
+            if "vitamin d" in name_lo or "25 hydroxy" in name_lo:
+                target_key = "VIT_D"
+            elif "vitamin b12" in name_lo or "b12" in name_lo:
+                target_key = "VIT_B12"
+            elif "sedimentation rate" in name_lo or name_lo == "esr":
+                target_key = "ESR"
+            elif "glucose fasting" in name_lo or "fasting blood sugar" in name_lo:
+                target_key = "FBS"
+            elif "hba1c" in name_lo or "glycosylated haemoglobin" in name_lo or "glycated hemoglobin" in name_lo:
+                target_key = "HBA1C"
+
+        if target_key and target_key in STANDARD_INTERPRETATIONS:
+            connection.execute(
+                "UPDATE head_tests SET ht_interpretation = ? WHERE head_test_id = ?",
+                (STANDARD_INTERPRETATIONS[target_key], r["head_test_id"]),
+            )
+
+
+# Additional standard clinical sub-tests & calculation formulas per head test code.
+# Tuple format: (st_name, st_type, st_unit, st_method, st_ref_ranges, st_print_seq, st_formula)
+ADDITIONAL_PANEL_SUBTESTS = {
+    "IRON_PROFILE": [
+        (
+            "Transferrin Saturation (%)",
+            "Calculated",
+            "%",
+            "Calculated",
+            "Male: 20 - 50, Female: 15 - 50",
+            4,
+            "({Serum Iron} / {TIBC (Total Iron Binding Capacity)}) * 100",
+        ),
+    ],
+    "LFT": [
+        (
+            "Globulin",
+            "Calculated",
+            "g/dL",
+            "Calculated",
+            "2.0 - 3.5",
+            9,
+            "{Total Protein} - {Albumin}",
+        ),
+        (
+            "SGOT / SGPT Ratio",
+            "Calculated",
+            "Ratio",
+            "Calculated",
+            "0.8 - 1.5",
+            11,
+            "{SGOT / AST} / {SGPT / ALT}",
+        ),
+        (
+            "SERUM GGT (Gamma Glutamyl Transpeptidase)",
+            "Numeric",
+            "U/L",
+            "Szaz Kinetic",
+            "12.0 - 64.0",
+            12,
+            "",
+        ),
+    ],
+    "LIPID": [
+        (
+            "Non-HDL Cholesterol",
+            "Calculated",
+            "mg/dL",
+            "Calculated",
+            "< 130",
+            7,
+            "{Total Cholesterol} - {HDL Cholesterol}",
+        ),
+        (
+            "LDL / HDL Ratio",
+            "Calculated",
+            "Ratio",
+            "Calculated",
+            "< 3.5",
+            8,
+            "{LDL Cholesterol} / {HDL Cholesterol}",
+        ),
+    ],
+    "KFT": [
+        (
+            "BUN / Creatinine Ratio",
+            "Calculated",
+            "Ratio",
+            "Calculated",
+            "10 - 20",
+            6,
+            "{Blood Urea Nitrogen (BUN)} / {Serum Creatinine}",
+        ),
+        (
+            "Urea / Creatinine Ratio",
+            "Calculated",
+            "Ratio",
+            "Calculated",
+            "20 - 35",
+            7,
+            "{Blood Urea} / {Serum Creatinine}",
+        ),
+        (
+            "Serum Sodium (Na+)",
+            "Numeric",
+            "mmol/L",
+            "ISE Direct",
+            "136 - 145",
+            8,
+            "",
+        ),
+        (
+            "Serum Potassium (K+)",
+            "Numeric",
+            "mmol/L",
+            "ISE Direct",
+            "3.5 - 5.1",
+            9,
+            "",
+        ),
+        (
+            "Serum Chloride (Cl-)",
+            "Numeric",
+            "mmol/L",
+            "ISE Direct",
+            "98 - 107",
+            10,
+            "",
+        ),
+        (
+            "Serum Phosphorus",
+            "Numeric",
+            "mg/dL",
+            "Phosphomolybdate",
+            "2.5 - 4.5",
+            11,
+            "",
+        ),
+    ],
+}
+
+# Standard calculation formulas keyed by (UPPER(ht_code), LOWER(st_name))
+STANDARD_SUBTEST_FORMULAS = {
+    ("IRON_PROFILE", "tibc (total iron binding capacity)"): "{Serum Iron} + {UIBC (Unsaturated Iron Binding Capacity)}",
+    ("IRON_PROFILE", "transferrin saturation (%)"): "({Serum Iron} / {TIBC (Total Iron Binding Capacity)}) * 100",
+    ("LFT", "bilirubin (indirect)"): "{Bilirubin (Total)} - {Bilirubin (Direct)}",
+    ("LFT", "globulin"): "{Total Protein} - {Albumin}",
+    ("LFT", "a/g ratio"): "{Albumin} / {Globulin}",
+    ("LFT", "sgot / sgpt ratio"): "{SGOT / AST} / {SGPT / ALT}",
+    ("LIPID", "vldl cholesterol"): "{Triglycerides} / 5",
+    ("LIPID", "ldl cholesterol"): "{Total Cholesterol} - {HDL Cholesterol} - {VLDL Cholesterol}",
+    ("LIPID", "total cholesterol / hdl ratio"): "{Total Cholesterol} / {HDL Cholesterol}",
+    ("LIPID", "non-hdl cholesterol"): "{Total Cholesterol} - {HDL Cholesterol}",
+    ("LIPID", "ldl / hdl ratio"): "{LDL Cholesterol} / {HDL Cholesterol}",
+    ("KFT", "blood urea nitrogen (bun)"): "{Blood Urea} / 2.1428",
+    ("KFT", "bun / creatinine ratio"): "{Blood Urea Nitrogen (BUN)} / {Serum Creatinine}",
+    ("KFT", "urea / creatinine ratio"): "{Blood Urea} / {Serum Creatinine}",
+    ("HBA1C", "mean blood glucose (mbg)"): "28.7 * {HbA1c (Glycated Hemoglobin)} - 46.7",
+    ("CBC", "absolute neutrophil count (neu#)"): "({Total Leukocyte Count (WBC)} * {Neutrophils (%)}) / 100",
+    ("CBC", "absolute lymphocyte count (lym#)"): "({Total Leukocyte Count (WBC)} * {Lymphocytes (%)}) / 100",
+    ("CBC", "absolute monocyte count (mon#)"): "({Total Leukocyte Count (WBC)} * {Monocytes (%)}) / 100",
+    ("CBC", "absolute eosinophil count (eos#)"): "({Total Leukocyte Count (WBC)} * {Eosinophils (%)}) / 100",
+    ("CBC", "absolute basophil count (bas#)"): "({Total Leukocyte Count (WBC)} * {Basophils (%)}) / 100",
+    ("CBC", "mch (mean corpuscular hemoglobin)"): "({Haemoglobin (Hb)} * 10) / {Total RBC Count}",
+    ("CBC", "mean corpuscular hemoglobin (mch)"): "({Haemoglobin (Hb)} * 10) / {Total RBC Count}",
+    ("CBC", "mean corpuscular hemoglobin concentration (mchc)"): "({Haemoglobin (Hb)} * 100) / {Packed Cell Volume (PCV / HCT)}",
+    ("CBC", "mentzer index"): "{Mean Corpuscular Volume (MCV)} / {Total RBC Count}",
+}
+
+
+def ensure_medical_subtests_and_formulas(connection):
+    """Idempotently add missing clinical sub-tests and populate default calculation formulas."""
+    for ht_code, extra_sts in ADDITIONAL_PANEL_SUBTESTS.items():
+        ht_exists = connection.execute(
+            "SELECT 1 FROM head_tests WHERE UPPER(ht_code) = UPPER(?)",
+            (ht_code,),
+        ).fetchone()
+        if not ht_exists:
+            continue
+        existing_rows = connection.execute(
+            "SELECT st_name FROM sub_tests WHERE UPPER(ht_code) = UPPER(?)",
+            (ht_code,),
+        ).fetchall()
+        existing_names = {str(r["st_name"]).strip().lower() for r in existing_rows}
+        for st_name, st_type, st_unit, st_method, st_ref_ranges, st_seq, st_formula in extra_sts:
+            if st_name.strip().lower() in existing_names:
+                continue
+            if "ggt" in st_name.lower() and any("ggt" in n for n in existing_names):
+                continue
+            connection.execute(
+                """
+                INSERT INTO sub_tests (
+                    ht_code, st_name, st_type, st_unit, st_method,
+                    st_ref_ranges, st_print_seq, st_formula
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (ht_code, st_name, st_type, st_unit, st_method, st_ref_ranges, st_seq, st_formula or None),
+            )
+
+    # Fix HBA1C Mean Blood Glucose unit if still '%'
+    connection.execute(
+        """
+        UPDATE sub_tests
+        SET st_unit = 'mg/dL'
+        WHERE UPPER(ht_code) = 'HBA1C'
+          AND LOWER(st_name) LIKE '%mean blood glucose%'
+          AND TRIM(COALESCE(st_unit, '')) = '%'
+        """
+    )
+
+    # Populate st_formula where blank for standard calculated parameters
+    all_sts = connection.execute(
+        "SELECT sub_test_id, ht_code, st_name, st_type, st_formula FROM sub_tests"
+    ).fetchall()
+    for r in all_sts:
+        if (r["st_formula"] or "").strip():
+            continue
+        key = ((r["ht_code"] or "").strip().upper(), (r["st_name"] or "").strip().lower())
+        formula = STANDARD_SUBTEST_FORMULAS.get(key)
+        if not formula:
+            continue
+        new_type = "Calculated" if (r["st_type"] or "").strip().lower() in ("", "numeric", "calculated") else r["st_type"]
+        connection.execute(
+            "UPDATE sub_tests SET st_formula = ?, st_type = ? WHERE sub_test_id = ?",
+            (formula, new_type, r["sub_test_id"]),
+        )
+
 
 def seed_initial_catalog(connection):
     """Seed comprehensive clinical laboratory head tests and sub-tests."""
@@ -1287,6 +1718,8 @@ def init_db():
             connection.execute("ALTER TABLE head_tests ADD COLUMN IF NOT EXISTS ht_tat VARCHAR(64)")
             connection.execute("ALTER TABLE head_tests ADD COLUMN IF NOT EXISTS ht_fasting_required INTEGER NOT NULL DEFAULT 0")
             connection.execute("ALTER TABLE head_tests ADD COLUMN IF NOT EXISTS ht_notes TEXT")
+            connection.execute("ALTER TABLE sub_tests ADD COLUMN IF NOT EXISTS st_formula TEXT")
+            connection.execute("ALTER TABLE lab_order_subtests ADD COLUMN IF NOT EXISTS formula_snapshot TEXT")
             connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_ref_doc ON lab_orders(referring_doctor_id)")
             connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_sample_created ON lab_orders(sample_collected, created_at DESC, id DESC)")
             connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_status_created ON lab_orders(order_status, created_at DESC, id DESC)")
@@ -1365,6 +1798,14 @@ def init_db():
             if "ht_notes" not in ht_cols:
                 connection.execute("ALTER TABLE head_tests ADD COLUMN ht_notes TEXT")
 
+            st_cols = [row["name"] for row in connection.execute("PRAGMA table_info(sub_tests)").fetchall()]
+            if "st_formula" not in st_cols:
+                connection.execute("ALTER TABLE sub_tests ADD COLUMN st_formula TEXT")
+
+            ost_cols = [row["name"] for row in connection.execute("PRAGMA table_info(lab_order_subtests)").fetchall()]
+            if "formula_snapshot" not in ost_cols:
+                connection.execute("ALTER TABLE lab_order_subtests ADD COLUMN formula_snapshot TEXT")
+
             connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_created ON lab_orders(created_at DESC, id DESC)")
             connection.execute("CREATE INDEX IF NOT EXISTS idx_pg_lab_orders_due ON lab_orders(due_amount)")
             connection.execute("CREATE INDEX IF NOT EXISTS idx_lab_orders_ref_doc ON lab_orders(referring_doctor_id)")
@@ -1389,6 +1830,8 @@ def init_db():
         if test_count == 0:
             seed_initial_catalog(connection)
         ensure_em200_catalog(connection)
+        ensure_clinical_interpretations(connection)
+        ensure_medical_subtests_and_formulas(connection)
 
         # Seed initial lab and default roles if empty
         lab_count = connection.execute("SELECT COUNT(*) AS c FROM labs").fetchone()["c"]

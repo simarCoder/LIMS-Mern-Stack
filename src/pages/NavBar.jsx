@@ -19,9 +19,12 @@ import {
   Menu,
   X,
   Snowflake,
+  Phone,
+  Mail,
 } from "lucide-react";
 import NavItem from "../components/NavItem.jsx";
 import SnowCap3D from "../components/common/SnowCap3D.jsx";
+import { BRAND } from "../config/brand";
 
 const primaryItems = [
   { name: "Dashboard", path: "/", icon: LayoutDashboard },
@@ -138,13 +141,18 @@ export default function NavBar({
             onClick={() => handleNavigate("/")}
             className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
           >
-            <span className="relative grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-teal-500 text-white shadow-sm">
-              <Microscope size={17} strokeWidth={2.2} />
+            <span className="relative grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white p-0.5 shadow-sm border border-sky-200/40">
+              <img
+                src={BRAND.logo}
+                alt={`${BRAND.companyName} logo`}
+                className="h-full w-full object-contain rounded-md"
+              />
               <Snowflake size={9} className="absolute -top-1 -right-1 text-sky-100" />
             </span>
             <div className="min-w-0">
-              <span className="block text-sm font-extrabold leading-none tracking-tight text-white">
-                labora<span className="text-teal-300">+</span>
+              <span className="block text-sm font-extrabold leading-none tracking-tight text-white truncate">
+                {BRAND.shortName}{" "}
+                <span className="text-teal-300">{BRAND.accentName}</span>
               </span>
               <span className="block truncate text-[10px] font-semibold text-sky-200/80">
                 {activePage}
@@ -186,17 +194,22 @@ export default function NavBar({
           <aside className="nav-textured-surface relative z-10 flex h-full w-72 max-w-[85vw] flex-col overflow-y-auto border-r border-sky-200/20 text-slate-200 shadow-2xl">
             <SnowOverlay />
             <div className="relative z-10 flex h-16 shrink-0 items-center justify-between px-4 border-b border-white/10">
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="relative grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-teal-500 text-white shadow-sm">
-                  <Microscope size={20} strokeWidth={2} />
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="relative grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white p-0.5 shadow-sm border border-sky-200/40">
+                  <img
+                    src={BRAND.logo}
+                    alt={`${BRAND.companyName} logo`}
+                    className="h-full w-full object-contain rounded-lg"
+                  />
                   <Snowflake size={10} className="absolute -top-1 -right-1 text-sky-100" />
                 </span>
                 <span className="min-w-0">
-                  <span className="block text-lg font-extrabold leading-none tracking-tight text-white">
-                    labora<span className="text-teal-300">+</span>
+                  <span className="block text-base font-extrabold leading-none tracking-tight text-white truncate">
+                    {BRAND.shortName}{" "}
+                    <span className="text-teal-300">{BRAND.accentName}</span>
                   </span>
-                  <span className="mt-0.5 block text-[9px] font-bold tracking-[0.18em] text-sky-200/75">
-                    {user?.lab_code ? `${user.lab_code} · LIMS` : "LAB MANAGEMENT"}
+                  <span className="mt-0.5 block truncate text-[9px] font-bold tracking-[0.14em] text-sky-200/75">
+                    {user?.lab_code ? `${user.lab_code} · ${BRAND.tagline}` : BRAND.tagline}
                   </span>
                 </span>
               </div>
@@ -284,6 +297,27 @@ export default function NavBar({
                   <span className="text-[13px] font-medium">Sign Out</span>
                 </button>
               )}
+              <div className="mt-2 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-2 text-[10px] text-slate-300 space-y-1">
+                <p className="font-semibold text-sky-200/90 leading-snug">
+                  {BRAND.description}
+                </p>
+                <div className="flex flex-col gap-0.5 text-slate-300/90">
+                  <a
+                    href={`tel:+91${BRAND.phoneRaw}`}
+                    className="inline-flex items-center gap-1.5 hover:text-teal-300 transition-colors"
+                  >
+                    <Phone size={10} className="text-teal-400 shrink-0" />
+                    <span>{BRAND.phoneDisplay}</span>
+                  </a>
+                  <a
+                    href={`mailto:${BRAND.email}`}
+                    className="inline-flex items-center gap-1.5 hover:text-teal-300 transition-colors truncate"
+                  >
+                    <Mail size={10} className="text-teal-400 shrink-0" />
+                    <span className="truncate">{BRAND.email}</span>
+                  </a>
+                </div>
+              </div>
             </div>
           </aside>
         </div>
@@ -340,20 +374,25 @@ export default function NavBar({
         {/* Top Header Branding */}
         <div
           className={`relative z-10 flex h-16 shrink-0 items-center ${
-            isCollapsed ? "justify-center px-2" : "gap-3 px-4"
+            isCollapsed ? "justify-center px-2" : "gap-2.5 px-3.5"
           }`}
         >
-          <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-teal-500 text-white shadow-sm shadow-black/20 border border-teal-300/30">
-            <Microscope size={22} strokeWidth={2} />
+          <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white p-1 shadow-sm shadow-black/25 border border-sky-200/40">
+            <img
+              src={BRAND.logo}
+              alt={`${BRAND.companyName} logo`}
+              className="h-full w-full object-contain rounded-lg"
+            />
             <Snowflake size={10} className="absolute -top-1 -right-1 text-sky-100" />
           </span>
           {!isCollapsed && (
             <span className="min-w-0">
-              <span className="block text-xl font-extrabold leading-none tracking-tight text-white">
-                labora<span className="text-teal-300">+</span>
+              <span className="block text-base font-extrabold leading-none tracking-tight text-white truncate">
+                {BRAND.shortName}{" "}
+                <span className="text-teal-300">{BRAND.accentName}</span>
               </span>
-              <span className="mt-1 block text-[9px] font-bold tracking-[0.2em] text-sky-200/75">
-                {user?.lab_code ? `${user.lab_code} · LIMS` : "LAB MANAGEMENT"}
+              <span className="mt-1 block truncate text-[9px] font-bold tracking-[0.14em] text-sky-200/75 uppercase">
+                {user?.lab_code ? `${user.lab_code} · ${BRAND.tagline}` : BRAND.tagline}
               </span>
             </span>
           )}
@@ -516,6 +555,30 @@ export default function NavBar({
               </>
             )}
           </button>
+
+          {!isCollapsed && (
+            <div className="mt-1 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-2 text-[10px] text-slate-300 space-y-1">
+              <p className="font-semibold text-sky-200/90 leading-snug">
+                {BRAND.description}
+              </p>
+              <div className="flex flex-col gap-0.5 text-slate-300/90">
+                <a
+                  href={`tel:+91${BRAND.phoneRaw}`}
+                  className="inline-flex items-center gap-1.5 hover:text-teal-300 transition-colors"
+                >
+                  <Phone size={10} className="text-teal-400 shrink-0" />
+                  <span>{BRAND.phoneDisplay}</span>
+                </a>
+                <a
+                  href={`mailto:${BRAND.email}`}
+                  className="inline-flex items-center gap-1.5 hover:text-teal-300 transition-colors truncate"
+                >
+                  <Mail size={10} className="text-teal-400 shrink-0" />
+                  <span className="truncate">{BRAND.email}</span>
+                </a>
+              </div>
+            </div>
+          )}
         </div>
       </aside>
     </>

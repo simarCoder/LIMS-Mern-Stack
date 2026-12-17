@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { Fragment, useState, useEffect, useMemo, useCallback } from "react";
 import {
   FlaskConical,
   Plus,
@@ -16,7 +16,9 @@ import {
   ArrowDown,
   Heading,
   TestTube2,
+  Calculator,
 } from "lucide-react";
+import { validateFormula } from "../utils/formulaEval";
 import { TUBES_CATALOG, getTubeById } from "./specimens/tubeTypes";
 import { useFeedback } from "../hooks/useFeedback";
 import FeedbackBanner from "./common/FeedbackBanner";
@@ -67,6 +69,7 @@ function createBlankSubTest(sequenceNumber = 1, type = "Numeric") {
     st_default_value: "",
     st_ref_ranges: "",
     st_interpretation: "",
+    st_formula: "",
     st_print_seq: sequenceNumber,
   };
 }
@@ -400,7 +403,11 @@ export default function Tests({
   function handleSubTestChange(index, field, value) {
     setForm((prev) => {
       const updated = [...prev.sub_tests];
-      updated[index] = { ...updated[index], [field]: value };
+      const next = { ...updated[index], [field]: value };
+      if (field === "st_type" && value === "Calculated" && !(next.st_method || "").trim()) {
+        next.st_method = "Calculated";
+      }
+      updated[index] = next;
       return { ...prev, sub_tests: updated };
     });
   }
@@ -434,6 +441,7 @@ export default function Tests({
             st_default_value: st.st_default_value || "",
             st_ref_ranges: st.st_ref_ranges || "",
             st_interpretation: st.st_interpretation || "",
+            st_formula: st.st_formula || "",
             st_print_seq: st.st_print_seq || i + 1,
           }))
         : [createBlankSubTest(1)],
@@ -476,12 +484,17 @@ export default function Tests({
           : form.ht_specimen_type || "serum_sst";
 
       const invalidRefMessages = [];
+      const siblingNames = form.sub_tests
+        .filter((s) => (s.st_type || "").toLowerCase() !== "heading")
+        .map((s) => (s.st_name || "").trim())
+        .filter(Boolean);
       const cleanedSubTests = form.sub_tests.map((st, i) => {
         const isHeading = (st.st_type || "").toLowerCase() === "heading";
         if (isHeading) {
           return {
             ...st,
             st_name: st.st_name.trim(),
+            st_formula: "",
             st_print_seq: i + 1,
           };
         }
@@ -489,10 +502,15 @@ export default function Tests({
         if (!check.valid) {
           invalidRefMessages.push(`${st.st_name || `Row ${i + 1}`}: ${check.errors[0]}`);
         }
+        const formulaCheck = validateFormula(st.st_formula, siblingNames);
+        if (!formulaCheck.valid) {
+          invalidRefMessages.push(`${st.st_name || `Row ${i + 1}`} formula: ${formulaCheck.error}`);
+        }
         return {
           ...st,
           st_name: st.st_name.trim(),
           st_ref_ranges: check.normalized,
+          st_formula: (st.st_formula || "").trim(),
           st_print_seq: i + 1,
         };
       });
@@ -980,6 +998,25 @@ export default function Tests({
                   <Plus size={13} />
                   <span>Add Parameter</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForm((prev) => ({
+                      ...prev,
+                      sub_tests: [
+                        ...prev.sub_tests,
+                        {
+                          ...createBlankSubTest(prev.sub_tests.length + 1, "Calculated"),
+                          st_method: "Calculated",
+                        },
+                      ],
+                    }));
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1 text-xs font-bold text-amber-800 hover:bg-amber-100 cursor-pointer"
+                >
+                  <Calculator size={13} />
+                  <span>Add Calculated</span>
+                </button>
               </div>
             </div>
 
@@ -1012,10 +1049,32 @@ export default function Tests({
                 <tbody className="divide-y divide-slate-100">
                   {form.sub_tests.map((st, index) => {
                     const isHeading = (st.st_type || "").toLowerCase() === "heading";
+                    const isCalculated =
+                      !isHeading &&
+                      ((st.st_type || "").toLowerCase() === "calculated" ||
+                        (st.st_method || "").toLowerCase().includes("calculated") ||
+                        Boolean((st.st_formula || "").trim()));
+                    const siblingNames = form.sub_tests
+                      .filter((_, idx) => idx !== index)
+                      .filter((s) => (s.st_type || "").toLowerCase() !== "heading")
+                      .map((s) => (s.st_name || "").trim())
+                      .filter(Boolean);
+                    const formulaCheck = isCalculated
+                      ? validateFormula(st.st_formula, [
+                          ...siblingNames,
+                          (st.st_name || "").trim(),
+                        ].filter(Boolean))
+                      : { valid: true };
                     return (
+                    <Fragment key={index}>
                     <tr
-                      key={index}
-                      className={isHeading ? "bg-indigo-50/50" : "hover:bg-slate-50/50"}
+                      className={
+                        isHeading
+                          ? "bg-indigo-50/50"
+                          : isCalculated
+                            ? "bg-amber-50/30 hover:bg-amber-50/50"
+                            : "hover:bg-slate-50/50"
+                      }
                     >
                       <td className="px-2.5 py-1 text-center font-mono text-slate-500 font-bold">
                         {index + 1}
@@ -1147,6 +1206,7 @@ export default function Tests({
                           className="w-full rounded border border-slate-200 px-1 py-1 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
                         >
                           <option value="Numeric">Numeric</option>
+                          <option value="Calculated">Calculated</option>
                           <option value="Text">Text</option>
                           <option value="Heading">Heading</option>
                         </select>
@@ -1162,6 +1222,62 @@ export default function Tests({
                         </button>
                       </td>
                     </tr>
+                    {isCalculated && (
+                      <tr className="bg-amber-50/40 border-b border-amber-200/70">
+                        <td></td>
+                        <td colSpan={8} className="px-2 pb-2 pt-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                              <Calculator size={11} />
+                              Formula:
+                            </span>
+                            <input
+                              type="text"
+                              value={st.st_formula || ""}
+                              onChange={(e) =>
+                                handleSubTestChange(index, "st_formula", e.target.value)
+                              }
+                              placeholder="e.g. ({Serum Iron} / {TIBC (Total Iron Binding Capacity)}) * 100"
+                              className={`flex-1 min-w-[260px] rounded border px-2 py-1 font-mono text-[11px] focus:outline-none ${
+                                formulaCheck.valid
+                                  ? "border-amber-300 bg-white text-slate-900 focus:border-teal-600"
+                                  : "border-rose-400 bg-rose-50 text-rose-900 focus:border-rose-600"
+                              }`}
+                            />
+                            {!formulaCheck.valid && (
+                              <span className="text-[10px] font-semibold text-rose-700">
+                                {formulaCheck.error}
+                              </span>
+                            )}
+                            {siblingNames.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span className="text-[10px] text-slate-500">Insert:</span>
+                                {siblingNames.slice(0, 8).map((sib) => (
+                                  <button
+                                    key={sib}
+                                    type="button"
+                                    onClick={() =>
+                                      handleSubTestChange(
+                                        index,
+                                        "st_formula",
+                                        `${(st.st_formula || "").trim()}${
+                                          (st.st_formula || "").trim() ? " " : ""
+                                        }{${sib}}`
+                                      )
+                                    }
+                                    className="rounded border border-amber-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-amber-900 hover:bg-amber-100 cursor-pointer"
+                                    title={`Insert {${sib}} into formula`}
+                                  >
+                                    +{sib}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                    </Fragment>
                   );
                   })}
                 </tbody>
@@ -1240,18 +1356,135 @@ export default function Tests({
             </div>
           </div>
         ) : filteredTests.length > 0 ? (
-          <div className="overflow-x-auto">
+          <>
+          {/* Mobile Test Catalog Cards (< md) */}
+          <div className="md:hidden divide-y divide-slate-200">
+            {filteredTests.map((test) => {
+              const isExpanded = expandedRowId === test.head_test_id;
+              const paramCount = test.sub_tests?.length || 0;
+              const tube = getTubeById(test.ht_specimen_type);
+              return (
+                <div key={test.head_test_id} className="p-3.5 space-y-2.5 bg-white">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono text-xs font-bold text-teal-800 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded">
+                          {test.ht_code}
+                        </span>
+                        <span className="font-bold text-slate-900 text-sm">
+                          {test.ht_name}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        {test.ht_heading || "General"} · {test.ht_type || "Profile"}
+                        {tube ? ` · ${tube.name}` : ""}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="font-bold text-slate-900 font-mono text-sm">
+                        ₹{Number(test.ht_amount || 0).toLocaleString("en-IN")}
+                      </div>
+                      <span
+                        className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          (test.ht_status || "").toLowerCase() === "active"
+                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            : "bg-slate-100 text-slate-500"
+                        }`}
+                      >
+                        {test.ht_status || "Active"}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    {paramCount > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedRowId(isExpanded ? null : test.head_test_id)
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50/70 px-2.5 py-1 text-xs font-semibold text-teal-800 cursor-pointer"
+                      >
+                        <span>
+                          {paramCount} {paramCount === 1 ? "parameter" : "parameters"}
+                        </span>
+                        {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-slate-400 italic">No parameters</span>
+                    )}
+
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openSequenceManager(test, "catalog")}
+                        className="rounded-lg p-1.5 text-teal-700 bg-teal-50 border border-teal-200 cursor-pointer"
+                        title="Arrange Sequence"
+                      >
+                        <SequenceSvgIcon className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => startEdit(test)}
+                        className="rounded-lg p-1.5 text-slate-700 bg-slate-100 border border-slate-200 cursor-pointer"
+                        title="Edit test"
+                      >
+                        <Pencil size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteCandidate(test)}
+                        className="rounded-lg p-1.5 text-rose-600 bg-rose-50 border border-rose-200 cursor-pointer"
+                        title="Delete test"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {isExpanded && test.sub_tests && (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 space-y-1.5 text-xs">
+                      {test.sub_tests.map((st, i) => {
+                        const isHeading = (st.st_type || "").toLowerCase() === "heading";
+                        return (
+                          <div
+                            key={st.sub_test_id || i}
+                            className={`flex items-start justify-between gap-2 rounded-lg px-2 py-1 ${
+                              isHeading
+                                ? "bg-indigo-50 text-indigo-900 font-bold uppercase text-[10px]"
+                                : "bg-white border border-slate-200/70"
+                            }`}
+                          >
+                            <span className="font-medium text-slate-800">
+                              {i + 1}. {st.st_name}
+                            </span>
+                            <span className="font-mono text-[11px] text-slate-600 text-right shrink-0">
+                              {isHeading
+                                ? "Heading"
+                                : [st.st_ref_ranges, st.st_unit].filter(Boolean).join(" ") || "—"}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-600">
               <tr>
                 <th className="px-4 py-2.5 w-24">Code</th>
                 <th className="px-4 py-2.5">Test Name & Department</th>
-                <th className="px-3 py-2.5 w-36">Tube / Container</th>
+                <th className="px-3 py-2.5 w-40">Tube / Container</th>
                 <th className="px-3 py-2.5 w-20">Type</th>
-                <th className="px-3 py-2.5 w-28">Parameters</th>
-                <th className="px-4 py-2.5 w-28 text-right">Price</th>
+                <th className="px-3 py-2.5 w-32">Parameters</th>
+                <th className="px-4 py-2.5 w-24 text-right">Price</th>
                 <th className="px-3 py-2.5 w-20 text-center">Status</th>
-                <th className="px-4 py-2.5 w-24 text-right">Actions</th>
+                <th className="px-4 py-2.5 w-28 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -1260,7 +1493,8 @@ export default function Tests({
                 const paramCount = test.sub_tests?.length || 0;
 
                 return (
-                  <tr key={test.head_test_id} className="hover:bg-slate-50/60 transition">
+                  <Fragment key={test.head_test_id}>
+                  <tr className={`transition ${isExpanded ? "bg-teal-50/35" : "hover:bg-slate-50/60"}`}>
                     {/* Code */}
                     <td className="px-4 py-2.5 whitespace-nowrap">
                       <span className="font-mono text-xs font-bold text-teal-800 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded">
@@ -1311,38 +1545,26 @@ export default function Tests({
                     </td>
 
                     {/* Parameter Count & Expand */}
-                    <td className="px-3 py-2.5">
+                    <td className="px-3 py-2.5 whitespace-nowrap">
                       {paramCount > 0 ? (
                         <button
                           type="button"
                           onClick={() =>
                             setExpandedRowId(isExpanded ? null : test.head_test_id)
                           }
-                          className="inline-flex items-center gap-1 font-semibold text-teal-700 hover:text-teal-900 cursor-pointer"
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                            isExpanded
+                              ? "border-teal-600 bg-teal-600 text-white shadow-2xs"
+                              : "border-teal-200 bg-teal-50/60 text-teal-800 hover:bg-teal-100"
+                          }`}
                         >
-                          <span>{paramCount} parameters</span>
+                          <span>
+                            {paramCount} {paramCount === 1 ? "parameter" : "parameters"}
+                          </span>
                           {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
                         </button>
                       ) : (
                         <span className="text-slate-400 italic">None</span>
-                      )}
-
-                      {isExpanded && test.sub_tests && (
-                        <div className="mt-1.5 rounded-lg bg-slate-50 p-2 border border-slate-200 text-[11px] text-slate-700 space-y-0.5">
-                          {test.sub_tests.map((st, i) => {
-                            const isHeading = (st.st_type || "").toLowerCase() === "heading";
-                            return (
-                              <div key={st.sub_test_id || i} className="flex justify-between gap-2">
-                                <span className={isHeading ? "font-bold text-indigo-900 uppercase text-[10px]" : ""}>
-                                  {i + 1}. {st.st_name}
-                                </span>
-                                <span className="text-slate-500 font-mono text-[10px]">
-                                  {isHeading ? "Heading" : st.st_ref_ranges || st.st_unit || "—"}
-                                </span>
-                              </div>
-                            );
-                          })}
-                        </div>
                       )}
                     </td>
 
@@ -1394,11 +1616,100 @@ export default function Tests({
                       </div>
                     </td>
                   </tr>
+                  {isExpanded && test.sub_tests && test.sub_tests.length > 0 && (
+                    <tr className="bg-slate-50/80">
+                      <td colSpan={8} className="px-6 py-3.5">
+                        <div className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-[11px] font-bold text-teal-800 bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded">
+                                {test.ht_code}
+                              </span>
+                              <span className="text-xs font-bold text-slate-900">
+                                {test.ht_name} — Parameters ({paramCount})
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openSequenceManager(test, "catalog")}
+                                className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-800 hover:bg-teal-100 cursor-pointer"
+                              >
+                                <SequenceSvgIcon className="w-3 h-3" />
+                                <span>Arrange Sequence</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => startEdit(test)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                              >
+                                <Pencil size={11} />
+                                <span>Edit Panel</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          <table className="w-full text-left text-xs">
+                            <thead className="bg-slate-50/60 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                              <tr>
+                                <th className="px-4 py-2 w-12 text-center">#</th>
+                                <th className="px-3 py-2">Parameter Name</th>
+                                <th className="px-3 py-2 w-28 text-center">Unit</th>
+                                <th className="px-3 py-2 w-56">Reference Range</th>
+                                <th className="px-4 py-2 w-44">Method / Type</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {test.sub_tests.map((st, i) => {
+                                const isHeading = (st.st_type || "").toLowerCase() === "heading";
+                                if (isHeading) {
+                                  return (
+                                    <tr key={st.sub_test_id || i} className="bg-indigo-50/60">
+                                      <td className="px-4 py-1.5 text-center font-mono text-[11px] font-bold text-indigo-700">
+                                        {i + 1}
+                                      </td>
+                                      <td colSpan={4} className="px-3 py-1.5 font-bold uppercase tracking-wider text-[11px] text-indigo-950">
+                                        {st.st_name}
+                                        <span className="ml-2 rounded bg-indigo-100 px-1.5 py-0.5 text-[9.5px] font-bold text-indigo-700">
+                                          Section Heading
+                                        </span>
+                                      </td>
+                                    </tr>
+                                  );
+                                }
+                                return (
+                                  <tr key={st.sub_test_id || i} className="hover:bg-slate-50/70">
+                                    <td className="px-4 py-1.5 text-center font-mono text-[11px] text-slate-400 font-semibold">
+                                      {i + 1}
+                                    </td>
+                                    <td className="px-3 py-1.5 font-semibold text-slate-900">
+                                      {st.st_name}
+                                    </td>
+                                    <td className="px-3 py-1.5 text-center font-mono text-slate-700">
+                                      {st.st_unit || "—"}
+                                    </td>
+                                    <td className="px-3 py-1.5 font-mono text-slate-700">
+                                      {st.st_ref_ranges || "—"}
+                                    </td>
+                                    <td className="px-4 py-1.5 text-slate-500">
+                                      {[st.st_method, st.st_type].filter(Boolean).join(" · ") || "—"}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 );
               })}
             </tbody>
           </table>
         </div>
+        </>
         ) : effectiveError && tests.length === 0 ? (
           <div className="p-10 text-center space-y-3">
             <p className="text-xs font-semibold text-rose-700">{effectiveError}</p>

@@ -11,10 +11,13 @@ import {
   Activity,
   RotateCw,
   Snowflake,
+  Phone,
+  Mail,
 } from "lucide-react";
 import { fetchLabByCode, checkServerHealth } from "../services/api";
 import SnowCap3D from "../components/common/SnowCap3D";
 import SnowflakeLoaderOverlay from "../components/common/SnowflakeLoaderOverlay";
+import { BRAND } from "../config/brand";
 
 const LOGIN_SNOWFLAKES = [
   { left: "6%", size: 5, duration: "13s", delay: "-2s", drift: "18px", opacity: 0.55, z: "18px" },
@@ -230,17 +233,25 @@ export default function LoginPage({ onLoginSuccess, authError: initialError = ""
       <div className="relative z-10 w-full max-w-md">
         {/* Header Branding */}
         <div className="text-center mb-5 sm:mb-6">
-          <div className="relative inline-flex h-13 w-13 items-center justify-center rounded-2xl bg-teal-500 text-white shadow-xl shadow-teal-500/20 mb-3 border border-teal-300/40">
+          <div className="relative inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-white p-1.5 shadow-xl shadow-teal-500/20 mb-3 border border-sky-200/60">
             <SnowCap3D variant="nav" className="absolute -top-2 inset-x-0 px-0.5" />
-            <Microscope size={28} strokeWidth={2.2} />
+            <img
+              src={BRAND.logo}
+              alt={`${BRAND.companyName} logo`}
+              className="h-full w-full object-contain rounded-xl"
+            />
             <Snowflake
               size={12}
-              className="crystal-twinkle absolute -top-1.5 -right-1.5 text-sky-100 drop-shadow"
+              className="crystal-twinkle absolute -top-1.5 -right-1.5 text-sky-200 drop-shadow"
             />
           </div>
           <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-            labora<span className="text-teal-400">+</span> LIMS
+            {BRAND.shortName}{" "}
+            <span className="text-teal-400">{BRAND.accentName}</span>
           </h1>
+          <p className="mt-1 text-xs font-medium text-sky-200/80 tracking-wide">
+            {BRAND.description}
+          </p>
         </div>
 
         {/* Deep Charcoal / Obsidian Login Card with 3D Snowdrift Cap */}
@@ -445,6 +456,30 @@ export default function LoginPage({ onLoginSuccess, authError: initialError = ""
             </div>
           )}
         </div>
+        </div>
+
+        {/* Company Info & Support Footer */}
+        <div className="mt-4 rounded-xl border border-white/10 bg-[#0e1118]/80 backdrop-blur-sm px-4 py-3 text-center shadow-lg">
+          <p className="text-[11px] font-bold tracking-wide text-slate-200">
+            {BRAND.companyName}{" "}
+            <span className="text-teal-400/90 font-semibold">· {BRAND.tagline}</span>
+          </p>
+          <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] text-slate-400">
+            <a
+              href={`tel:+91${BRAND.phoneRaw}`}
+              className="inline-flex items-center gap-1.5 hover:text-teal-300 transition-colors"
+            >
+              <Phone size={11} className="text-teal-400" />
+              <span>{BRAND.phoneDisplay}</span>
+            </a>
+            <a
+              href={`mailto:${BRAND.email}`}
+              className="inline-flex items-center gap-1.5 hover:text-teal-300 transition-colors"
+            >
+              <Mail size={11} className="text-teal-400" />
+              <span>{BRAND.email}</span>
+            </a>
+          </div>
         </div>
       </div>
     </div>

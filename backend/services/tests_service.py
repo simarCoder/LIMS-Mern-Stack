@@ -219,7 +219,7 @@ def tests_to_dicts(connection, test_rows):
     sub_rows = connection.execute(
         f"""
         SELECT sub_test_id, ht_code, st_name, st_method, st_print_seq, st_default_value,
-               st_ref_ranges, st_type, st_unit, st_interpretation
+               st_ref_ranges, st_type, st_unit, st_interpretation, st_formula
         FROM sub_tests
         WHERE ht_code IN ({placeholders})
         ORDER BY st_print_seq, sub_test_id
@@ -240,6 +240,7 @@ def tests_to_dicts(connection, test_rows):
                 "st_type": row["st_type"] or "",
                 "st_unit": row["st_unit"] or "",
                 "st_interpretation": row["st_interpretation"] or "",
+                "st_formula": row["st_formula"] or "",
             }
         )
 
@@ -406,7 +407,7 @@ def replace_catalogue_subtests(connection, ht_code, sub_tests):
     sub_tests : list[dict]
         Each dict must have at least ``st_name``.  Optional keys:
         ``st_method``, ``st_print_seq``, ``st_default_value``,
-        ``st_ref_ranges``, ``st_type``, ``st_unit``, ``st_interpretation``.
+        ``st_ref_ranges``, ``st_type``, ``st_unit``, ``st_interpretation``, ``st_formula``.
     """
     # Wipe existing catalogue sub-tests for this panel
     connection.execute("DELETE FROM sub_tests WHERE ht_code = ?", (ht_code,))
@@ -424,8 +425,8 @@ def replace_catalogue_subtests(connection, ht_code, sub_tests):
             """
             INSERT INTO sub_tests (
                 ht_code, st_name, st_method, st_print_seq, st_default_value,
-                st_ref_ranges, st_type, st_unit, st_interpretation
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                st_ref_ranges, st_type, st_unit, st_interpretation, st_formula
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 ht_code,
@@ -437,6 +438,7 @@ def replace_catalogue_subtests(connection, ht_code, sub_tests):
                 (item.get("st_type") or "").strip() or None,
                 (item.get("st_unit") or "").strip() or None,
                 (item.get("st_interpretation") or "").strip() or None,
+                (item.get("st_formula") or "").strip() or None,
             ),
         )
 
@@ -531,6 +533,7 @@ def propagate_catalogue_changes_to_orders(connection, head_test_id, ht_code=None
                         default_value_snapshot = ?,
                         ref_ranges_snapshot = ?,
                         interpretation_snapshot = ?,
+                        formula_snapshot = ?,
                         print_seq = ?
                     WHERE id = ?
                     """,
@@ -543,6 +546,7 @@ def propagate_catalogue_changes_to_orders(connection, head_test_id, ht_code=None
                         cst["st_default_value"],
                         cst["st_ref_ranges"],
                         cst["st_interpretation"],
+                        cst["st_formula"],
                         cst_seq,
                         matched["id"],
                     ),
@@ -554,9 +558,9 @@ def propagate_catalogue_changes_to_orders(connection, head_test_id, ht_code=None
                     INSERT INTO lab_order_subtests (
                         order_item_id, sub_test_id, name_snapshot, type_snapshot,
                         unit_snapshot, method_snapshot, default_value_snapshot,
-                        ref_ranges_snapshot, interpretation_snapshot, print_seq,
-                        result_status
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending')
+                        ref_ranges_snapshot, interpretation_snapshot, formula_snapshot,
+                        print_seq, result_status
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending')
                     """,
                     (
                         item["id"],
@@ -568,6 +572,7 @@ def propagate_catalogue_changes_to_orders(connection, head_test_id, ht_code=None
                         cst["st_default_value"],
                         cst["st_ref_ranges"],
                         cst["st_interpretation"],
+                        cst["st_formula"],
                         cst_seq,
                     ),
                 )

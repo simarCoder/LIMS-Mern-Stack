@@ -128,7 +128,7 @@ def orders_to_dicts(connection, order_rows, include_subtests=True):
             f"""
             SELECT id, order_item_id, sub_test_id, name_snapshot, type_snapshot, unit_snapshot,
                    method_snapshot, default_value_snapshot, ref_ranges_snapshot,
-                   interpretation_snapshot, print_seq, result_value, result_notes,
+                   interpretation_snapshot, formula_snapshot, print_seq, result_value, result_notes,
                    result_status, updated_at
             FROM lab_order_subtests
             WHERE order_item_id IN ({i_placeholders})
@@ -148,6 +148,7 @@ def orders_to_dicts(connection, order_rows, include_subtests=True):
                     "st_default_value": st["default_value_snapshot"] or "",
                     "st_ref_ranges": st["ref_ranges_snapshot"] or "",
                     "st_interpretation": st["interpretation_snapshot"] or "",
+                    "st_formula": st["formula_snapshot"] or "",
                     "st_print_seq": st["print_seq"],
                     "result_value": st["result_value"] or "",
                     "result_notes": st["result_notes"] or "",
@@ -376,15 +377,16 @@ def create_order_for_patient(
                 INSERT INTO lab_order_subtests (
                     order_item_id, sub_test_id, name_snapshot, type_snapshot,
                     unit_snapshot, method_snapshot, default_value_snapshot,
-                    ref_ranges_snapshot, interpretation_snapshot, print_seq,
-                    result_status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending')
+                    ref_ranges_snapshot, interpretation_snapshot, formula_snapshot,
+                    print_seq, result_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending')
                 """,
                 (
                     item_id, sub_test["sub_test_id"], sub_test["st_name"],
                     sub_test["st_type"], sub_test["st_unit"], sub_test["st_method"],
                     sub_test["st_default_value"], sub_test["st_ref_ranges"],
-                    sub_test["st_interpretation"], sub_test["st_print_seq"],
+                    sub_test["st_interpretation"], sub_test["st_formula"],
+                    sub_test["st_print_seq"],
                 ),
             )
     return order_to_dict(connection, connection.execute(
@@ -561,15 +563,16 @@ def sync_order_for_patient(
                 INSERT INTO lab_order_subtests (
                     order_item_id, sub_test_id, name_snapshot, type_snapshot,
                     unit_snapshot, method_snapshot, default_value_snapshot,
-                    ref_ranges_snapshot, interpretation_snapshot, print_seq,
-                    result_status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending')
+                    ref_ranges_snapshot, interpretation_snapshot, formula_snapshot,
+                    print_seq, result_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending')
                 """,
                 (
                     item_id, sub_test["sub_test_id"], sub_test["st_name"],
                     sub_test["st_type"], sub_test["st_unit"], sub_test["st_method"],
                     sub_test["st_default_value"], sub_test["st_ref_ranges"],
-                    sub_test["st_interpretation"], sub_test["st_print_seq"],
+                    sub_test["st_interpretation"], sub_test["st_formula"],
+                    sub_test["st_print_seq"],
                 ),
             )
 

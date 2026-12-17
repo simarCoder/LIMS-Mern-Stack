@@ -12,6 +12,7 @@ import {
   AlertCircle,
   Stethoscope,
 } from "lucide-react";
+import { evaluateSubTestFormulas } from "../utils/formulaEval";
 import {
   fetchDiagnosisOrdersPaginated,
   fetchDiagnosisOrder,
@@ -286,16 +287,18 @@ export default function Diagnosis({ route, navigateTo, user }) {
         ...prev,
         items: prev.items.map((item) => {
           if (item.id !== orderItemId) return item;
+          const nextSubTests = item.sub_tests.map((st) => {
+            if (st.id !== subtestId) return st;
+            const updated = { ...st, [field]: value };
+            if (field === "result_value") {
+              updated.result_status = value.trim() ? "Entered" : "Pending";
+            }
+            return updated;
+          });
           return {
             ...item,
-            sub_tests: item.sub_tests.map((st) => {
-              if (st.id !== subtestId) return st;
-              const updated = { ...st, [field]: value };
-              if (field === "result_value") {
-                updated.result_status = value.trim() ? "Entered" : "Pending";
-              }
-              return updated;
-            }),
+            sub_tests:
+              field === "result_value" ? evaluateSubTestFormulas(nextSubTests) : nextSubTests,
           };
         }),
       };
@@ -890,7 +893,17 @@ export default function Diagnosis({ route, navigateTo, user }) {
                         {/* Parameter Name */}
                         <div className="col-span-2 md:col-span-3 flex items-center justify-between gap-2 md:block">
                           <div>
-                            <span className="font-bold text-xs text-slate-800 block">{st.st_name}</span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-bold text-xs text-slate-800">{st.st_name}</span>
+                              {st.st_formula && (
+                                <span
+                                  title={`Auto-calculated formula: ${st.st_formula}`}
+                                  className="inline-flex items-center rounded bg-amber-50 border border-amber-200 px-1 py-0.2 text-[9px] font-bold text-amber-800"
+                                >
+                                  fx Calc
+                                </span>
+                              )}
+                            </div>
                             {st.st_method && (
                               <span className="text-[10px] text-slate-400 block">Method: {st.st_method}</span>
                             )}
