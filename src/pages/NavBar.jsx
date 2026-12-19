@@ -257,9 +257,7 @@ export default function NavBar({
                     <span className="text-teal-300">{BRAND.accentName}</span>
                   </span>
                   <span className="mt-0.5 block truncate text-[9px] font-bold tracking-[0.14em] text-sky-200/75">
-                    {user?.lab_code
-                      ? `${user.lab_code} · ${BRAND.tagline}`
-                      : BRAND.tagline}
+                    {user?.lab_code ? `${user.lab_code}` : BRAND.tagline}
                   </span>
                 </span>
               </div>
@@ -450,9 +448,7 @@ export default function NavBar({
                 <span className="text-teal-300">{BRAND.accentName}</span>
               </span>
               <span className="mt-1 block truncate text-[9px] font-bold tracking-[0.14em] text-sky-200/75 uppercase">
-                {user?.lab_code
-                  ? `${user.lab_code} · ${BRAND.tagline}`
-                  : BRAND.tagline}
+                {user?.lab_code ? `${user.lab_code}` : BRAND.tagline}
               </span>
             </span>
           )}
@@ -576,53 +572,54 @@ export default function NavBar({
             </button>
           )} */}
 
-          {/* Logout Button */}
-          {user && (
+          <div className="flex items-center gap-1.5">
+            {/* Sidebar Collapse Toggle */}
             <button
               type="button"
-              onClick={onLogout}
-              title={isCollapsed ? "Sign Out" : undefined}
-              className={`group relative flex min-h-10 w-full items-center rounded-lg px-3 text-left transition-colors hover:bg-rose-500/15 hover:text-rose-300 text-slate-300 cursor-pointer ${
-                isCollapsed ? "justify-center" : "gap-3"
+              onClick={onToggleCollapse}
+              title={collapsed ? "Pin sidebar open" : "Collapse sidebar"}
+              aria-label={collapsed ? "Pin sidebar open" : "Collapse sidebar"}
+              className={`group relative flex min-h-10 shrink-0 items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-300 cursor-pointer ${
+                isCollapsed ? "hidden" : collapsed ? "w-10" : "px-2.5 gap-1.5"
               }`}
             >
-              <span className="pointer-events-none absolute -top-1.5 inset-x-1 opacity-0 group-hover:opacity-80 transition-opacity">
+              <span className="pointer-events-none absolute -top-1.5 inset-x-1 opacity-0 group-hover:opacity-75 transition-opacity">
                 <SnowCap3D variant="nav" className="h-2.5" />
               </span>
-              <LogOut
-                size={17}
-                className="shrink-0 text-slate-300 group-hover:text-rose-400"
-              />
-              {!isCollapsed && (
-                <span className="text-[13px] font-medium text-slate-200 group-hover:text-rose-300">
-                  Sign Out
-                </span>
+              {collapsed ? (
+                <Pin size={17} />
+              ) : (
+                <>
+                  <ChevronLeft size={17} />
+                  <span className="text-xs whitespace-nowrap">Collapse</span>
+                </>
               )}
             </button>
-          )}
-
-          {/* Sidebar Collapse Toggle */}
-          <button
-            type="button"
-            onClick={onToggleCollapse}
-            title={collapsed ? "Pin sidebar open" : "Collapse sidebar"}
-            aria-label={collapsed ? "Pin sidebar open" : "Collapse sidebar"}
-            className={`group relative flex min-h-10 w-full items-center rounded-lg px-3 text-slate-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-300 ${
-              isCollapsed ? "justify-center" : "gap-3"
-            }`}
-          >
-            <span className="pointer-events-none absolute -top-1.5 inset-x-1 opacity-0 group-hover:opacity-75 transition-opacity">
-              <SnowCap3D variant="nav" className="h-2.5" />
-            </span>
-            {collapsed ? (
-              <Pin size={17} />
-            ) : (
-              <>
-                <ChevronLeft size={17} />
-                <span className="text-xs">Collapse sidebar</span>
-              </>
+            {/* Logout Button */}
+            {user && (
+              <button
+                type="button"
+                onClick={onLogout}
+                title={isCollapsed ? "Sign Out" : undefined}
+                className={`group relative flex min-h-10 flex-1 items-center justify-center rounded-lg px-3 transition-colors hover:bg-rose-500/15 hover:text-rose-300 text-slate-300 cursor-pointer ${
+                  isCollapsed ? "" : "gap-2"
+                }`}
+              >
+                <span className="pointer-events-none absolute -top-1.5 inset-x-1 opacity-0 group-hover:opacity-80 transition-opacity">
+                  <SnowCap3D variant="nav" className="h-2.5" />
+                </span>
+                <LogOut
+                  size={17}
+                  className="shrink-0 text-slate-300 group-hover:text-rose-400"
+                />
+                {!isCollapsed && (
+                  <span className="text-[13px] font-medium text-slate-200 group-hover:text-rose-300">
+                    Sign Out
+                  </span>
+                )}
+              </button>
             )}
-          </button>
+          </div>
 
           {!isCollapsed && (
             <div className="mt-1 rounded-lg border border-white/10 bg-white/4 px-2.5 py-2 text-[10px] text-slate-300 space-y-1">
